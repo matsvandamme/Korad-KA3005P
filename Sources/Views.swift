@@ -120,7 +120,7 @@ struct ControlPanel: View {
                 Caption("Quick voltage")
                 HStack(spacing: 6) {
                     ForEach(PSUModel.quickVolts, id: \.self) { v in
-                        Button(v < 10 && v != v.rounded() ? String(format: "%.1f", v) : String(format: "%.0f", v)) {
+                        Button(String(format: "%g V", v)) {
                             m.apply(volts: v)
                         }
                         .disabled(v > m.limits.maxVolts)
