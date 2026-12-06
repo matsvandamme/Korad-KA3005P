@@ -21,7 +21,7 @@ struct ContentView: View {
             Divider()
             HStack(alignment: .top, spacing: 0) {
                 ScrollView { ControlPanel(m: m).padding(16) }
-                    .frame(width: 420)
+                    .frame(width: 370)
                 Divider()
                 TabView {
                     ChartTab(m: m).padding(12).tabItem { Text("Chart") }
@@ -32,7 +32,7 @@ struct ContentView: View {
                 .padding(10)
             }
         }
-        .frame(minWidth: 1030, minHeight: 660)
+        .frame(minWidth: 980, minHeight: 660)
     }
 }
 
@@ -91,31 +91,11 @@ struct ControlPanel: View {
                             placeholder: String(format: "%.2f", m.vset), max: m.limits.maxVolts,
                             maxEnabled: !m.outputOn,
                             maxHelp: m.outputOn ? "Turn the output off to jump to max voltage"
-                                                : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts),
-                            stepHelp: String(format: "%g V (hold to repeat)", m.voltStep),
-                            canDown: m.vset > 0, canUp: m.vset < m.limits.maxVolts,
-                            nudge: m.nudgeVolts) { m.apply(volts: $0) }
+                                                : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts)) { m.apply(volts: $0) }
                 SetpointRow(label: "Current", text: $m.ampsText, current: String(format: "%.3f A", m.iset),
                             placeholder: String(format: "%.3f", m.iset), max: m.limits.maxAmps,
                             maxEnabled: true,
-                            maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps),
-                            stepHelp: String(format: "%g A (hold to repeat)", m.ampStep),
-                            canDown: m.iset > 0, canUp: m.iset < m.limits.maxAmps,
-                            nudge: m.nudgeAmps) { m.apply(amps: $0) }
-            }
-
-            HStack(spacing: 8) {
-                Caption("Step")
-                Picker("Voltage step", selection: $m.voltStep) {
-                    ForEach(PSUModel.voltSteps, id: \.self) { Text(String(format: "%g V", $0)).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                Picker("Current step", selection: $m.ampStep) {
-                    ForEach(PSUModel.ampSteps, id: \.self) { Text(String(format: "%g A", $0)).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                            maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps)) { m.apply(amps: $0) }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -214,10 +194,6 @@ struct SetpointRow: View {
     let max: Double
     let maxEnabled: Bool
     let maxHelp: String
-    let stepHelp: String
-    let canDown: Bool
-    let canUp: Bool
-    let nudge: (Int) -> Void
     let apply: (Double) -> Void
 
     var body: some View {
@@ -226,21 +202,12 @@ struct SetpointRow: View {
             Text(label)
             TextField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 62)
+                .frame(width: 70)
                 .foregroundStyle(valid ? Color.primary : Color.red)
                 .help(String(format: "0 – %g (soft limit)", max))
                 .onSubmit(submit)
             Button("Set", action: submit).disabled(text.wrappedValue.isEmpty || !valid)
             Button("Max") { apply(max) }.disabled(!maxEnabled).help(maxHelp)
-            HStack(spacing: 2) {
-                Button { nudge(-1) } label: { Image(systemName: "minus").frame(width: 12) }
-                    .disabled(!canDown)
-                    .help("− " + stepHelp)
-                Button { nudge(1) } label: { Image(systemName: "plus").frame(width: 12) }
-                    .disabled(!canUp)
-                    .help("+ " + stepHelp)
-            }
-            .buttonRepeatBehavior(.enabled)
             // Fixed width so crossing 10 V doesn't resize the column.
             Text(current).monospacedDigit().foregroundStyle(.secondary)
                 .frame(width: 64, alignment: .trailing)

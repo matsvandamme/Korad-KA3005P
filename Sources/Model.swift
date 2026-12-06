@@ -110,12 +110,6 @@ final class PSUModel: ObservableObject {
     @Published var voltsText = ""
     @Published var ampsText = ""
 
-    // Step sizes for the +/- buttons
-    static let voltSteps = [0.01, 0.1, 1.0]
-    static let ampSteps = [0.001, 0.01, 0.1]
-    @Published var voltStep: Double { didSet { UserDefaults.standard.set(voltStep, forKey: "voltStep") } }
-    @Published var ampStep: Double { didSet { UserDefaults.standard.set(ampStep, forKey: "ampStep") } }
-
     var connected: Bool { idn != nil }
     var logging: Bool { logURL != nil }
     var power: Double { vout * iout }
@@ -135,17 +129,8 @@ final class PSUModel: ObservableObject {
     private var lastCCNotice = Date.distantPast
     private var logHandle: FileHandle?
     private var logStart = Date()
-    // Last value asked for by +/-, so rapid clicks build on each other instead of
-    // on a readback that hasn't caught up yet. Cleared once no nudges are in flight.
-    private var targetVolts: Double?
-    private var targetAmps: Double?
-    private var voltNudges = 0
-    private var ampNudges = 0
 
     init() {
-        let d = UserDefaults.standard
-        voltStep = PSUModel.voltSteps.contains(d.double(forKey: "voltStep")) ? d.double(forKey: "voltStep") : 0.1
-        ampStep = PSUModel.ampSteps.contains(d.double(forKey: "ampStep")) ? d.double(forKey: "ampStep") : 0.01
         limits = PSUModel.load("limits") ?? Limits()
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = UserDefaults.standard.bool(forKey: "notifications")
@@ -290,32 +275,6 @@ final class PSUModel: ObservableObject {
             return try dev.readAll()
         }, done: done)
         return nil
-    }
-
-    /// Steps the voltage setpoint by `steps` × voltStep, clamped to 0…soft limit.
-    func nudgeVolts(_ steps: Int) {
-        let base = targetVolts ?? vset
-        let v = min(max(((base + Double(steps) * voltStep) * 100).rounded() / 100, 0), limits.maxVolts)
-        guard abs(v - base) > 0.0001 else { return }
-        targetVolts = v
-        voltNudges += 1
-        apply(volts: v) { _ in
-            self.voltNudges -= 1
-            if self.voltNudges == 0 { self.targetVolts = nil }
-        }
-    }
-
-    /// Steps the current limit by `steps` × ampStep, clamped to 0…soft limit.
-    func nudgeAmps(_ steps: Int) {
-        let base = targetAmps ?? iset
-        let a = min(max(((base + Double(steps) * ampStep) * 1000).rounded() / 1000, 0), limits.maxAmps)
-        guard abs(a - base) > 0.00001 else { return }
-        targetAmps = a
-        ampNudges += 1
-        apply(amps: a) { _ in
-            self.ampNudges -= 1
-            if self.ampNudges == 0 { self.targetAmps = nil }
-        }
     }
 
     func setOutput(_ on: Bool, done: Done? = nil) {
