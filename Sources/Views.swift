@@ -140,17 +140,13 @@ struct ControlPanel: View {
             }
 
             HStack(spacing: 12) {
-                ProtectionButton(name: "Beeper", state: m.beepOn,
-                                 help: "The front-panel beeper. The supply can't report it, so the app sends " +
-                                       "this setting every time it connects.") { m.setBeep($0) }
-                    .frame(width: 120)
-                Spacer()
                 Toggle("Soft start", isOn: $m.softStart)
                     .help("When the output switches on, ramp the voltage up from 0 instead of jumping, " +
                           "to limit the inrush into capacitors. Not usable with OVP on.")
                 NumberField(value: $m.softStartSeconds, digits: 1, width: 44)
                     .disabled(!m.softStart)
                 Text("s").foregroundStyle(.secondary)
+                Spacer()
             }
 
             OutputButton(m: m)
@@ -329,7 +325,6 @@ struct NumberField: View {
 struct ProtectionButton: View {
     let name: String
     let state: Bool
-    var help: String?
     let set: (Bool) -> Void
 
     var body: some View {
@@ -341,7 +336,7 @@ struct ProtectionButton: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .help(help ?? "\(name): output switches off when the set \(name == "OVP" ? "voltage" : "current") is exceeded. " +
+        .help("\(name): output switches off when the set \(name == "OVP" ? "voltage" : "current") is exceeded. " +
               "The supply can't report this setting, so the app sends it every time it connects.")
     }
 }

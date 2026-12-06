@@ -47,7 +47,7 @@ The app connects automatically when it finds the supply; if not, pick the port a
 
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works. **Max** jumps to the soft limit; for voltage only while the output is off.
 - **Memories**: click M1–M5 to recall (output must be off), right-click to save. The **Memories** tab shows what's stored in each slot and lets you edit them; every save is read back to check it.
-- **OVP, OCP and Beeper**: the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: OVP off, OCP off, beeper on). A change made on the front panel is overwritten when the app connects.
+- **OVP, OCP and the beeper** (Supply › Turn Beeper On/Off): the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: OVP off, OCP off, beeper on). A change made on the front panel is overwritten when the app connects.
 - **Soft start** ramps the voltage up from 0 over 0.2–5 s when the output switches on, to limit the inrush into capacitors. It can't be combined with OVP, which would trip during the ramp.
 - **Chart**: voltage, current and power over 1 min to all history.
 - **Sequence**: a list of steps (volts, amps, seconds, output on/off), or use the ramp generator to fill it. Loop and "output off at end" are optional.
