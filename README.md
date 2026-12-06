@@ -39,7 +39,7 @@
 | **Battery charging** | CC/CV for Li-ion/LiPo, LiFePO4 and lead-acid, sized from the capacity |
 | **Safety** | Soft limits that nothing can exceed, and cut-offs on time, over-current, Ah and Wh |
 | **Menu bar** | Live readout with a ⚠︎ while current-limiting, charge and sequence progress, and a panel with a mini chart, setpoints, quick buttons and memories |
-| **Integrations** | Python CLI and library, MCP server, local HTTP API, notifications, a global Output Off shortcut |
+| **Integrations** | One-click MCP setup for Claude Code, Codex, Claude Desktop, Cursor and VS Code; webhooks for Slack, Discord, ntfy and Home Assistant; Python CLI and library; local HTTP API; a global Output Off shortcut |
 | **Help and updates** | A guided tour on first launch, a built-in manual, and in-app updates from GitHub releases |
 | **Look** | Light, dark or automatic (follows macOS) |
 
@@ -113,7 +113,7 @@ Choose **Automatic**, **Light** or **Dark** with the buttons at the top of the w
 
 ### Updates
 
-Once a day the app asks GitHub (`api.github.com`) whether a newer release exists; that is its only connection outside your Mac, and you can turn it off in Settings or check by hand with **KA3005P › Check for Updates…**. When there is one, it asks before installing. It downloads only from this repository's releases, checks that the app inside has the right bundle ID and version, and never installs while the output is on. The app isn't signed by Apple, so that bundle ID and version check is all it can verify.
+Once a day the app asks GitHub (`api.github.com`) whether a newer release exists. Apart from a webhook you set up yourself, that is its only connection outside your Mac; you can turn it off in Settings or check by hand with **KA3005P › Check for Updates…**. When there is one, it asks before installing. It downloads only from this repository's releases, checks that the app inside has the right bundle ID and version, and never installs while the output is on. The app isn't signed by Apple, so that bundle ID and version check is all it can verify.
 
 ## Command line and Python
 
@@ -142,11 +142,26 @@ with open_psu() as psu:
 
 ## MCP server
 
-Let Claude, or another MCP client, read and drive the supply. Register it with Claude Code:
+Let Claude, Codex or another MCP client read and drive the supply. The server is included in the app.
+
+**The easy way:** open the **Log & API** tab and click **Add** next to Claude Code, Codex, Claude Desktop, Cursor or VS Code, then restart that assistant. Existing configuration files are backed up first (`*.ka3005p-backup`).
+
+**By hand**, with the app in `/Applications`:
 
 ```sh
-claude mcp add ka3005p -- python3 /full/path/to/ka3005p_mcp.py
+# Claude Code
+claude mcp add --scope user ka3005p -- python3 /Applications/KA3005P.app/Contents/Resources/ka3005p_mcp.py
+# Codex
+codex mcp add ka3005p -- python3 /Applications/KA3005P.app/Contents/Resources/ka3005p_mcp.py
 ```
+
+For Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`) and Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "ka3005p": { "command": "python3", "args": ["/Applications/KA3005P.app/Contents/Resources/ka3005p_mcp.py"] } } }
+```
+
+Assistants started from the Dock may not find `python3` on their PATH; use its full path (`which python3`) if the server doesn't start. From a clone of this repository, point at `ka3005p_mcp.py` in the clone instead.
 
 | Tools | Needs the app? |
 |---|---|
@@ -157,6 +172,16 @@ claude mcp add ka3005p -- python3 /full/path/to/ka3005p_mcp.py
 - **`measure_resistance` and `trace_iv`** need an explicit power limit, which is never exceeded. They switch the output on themselves, then always switch it off and restore the setpoints afterwards.
 
 Keep the app open while an AI drives the supply: its soft limits and cut-offs then apply to every call. Without the app, only the 30 V / 5 A hardware range is checked.
+
+## Webhooks
+
+The app can send events to a URL: Slack, Discord, ntfy, or JSON for Home Assistant, n8n and similar. Set it up in **Settings › Webhook** and click **Send Test**. Events: cut-offs, current limiting, the output switching off unexpectedly, charge and sequence results, a lost USB connection, and optionally the output switching on and off. JSON messages look like this:
+
+```json
+{"event": "charge_complete", "title": "Charge complete", "message": "current fell below 60 mA (1180 mAh)",
+ "time": "2026-12-06T21:48:02Z", "device": "KORADKA3005PV2.0", "output": false, "mode": "OFF",
+ "volts": 0, "amps": 0, "set_volts": 4.2, "set_amps": 0.6}
+```
 
 ## Local API
 

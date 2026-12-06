@@ -7,6 +7,7 @@ enum Shared {
     static let settings = AppSettings()
     static let ui = UIState()
     static let updater = Updater()
+    static let webhooks = Webhooks()
     static let api: APIServer = {
         let api = APIServer(model: model)
         api.start()

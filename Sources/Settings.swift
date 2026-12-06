@@ -199,6 +199,8 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            WebhookSettings(w: Shared.webhooks)
+
             Section("Help") {
                 HStack {
                     Button("Open Help") { openWindow(id: "manual") }

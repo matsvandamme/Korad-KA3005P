@@ -573,8 +573,12 @@ final class PSUModel: ObservableObject {
         if outputOn, !wasOn {
             outputOnSince = now
             overSince = nil
+            Shared.webhooks.send(title: "Output on", message: String(format: "Set to %.2f V, %.3f A.", vset, iset), event: "output_on")
         }
-        if wasOn, !outputOn { outputOnSince = nil }
+        if wasOn, !outputOn {
+            outputOnSince = nil
+            Shared.webhooks.send(title: "Output off", message: "The output is off.", event: "output_off")
+        }
 
         // STATUS is one raw byte with nothing to validate it against, so a single odd
         // reading mustn't end a charge or sequence: an on/off change this app didn't
@@ -729,6 +733,7 @@ final class PSUModel: ObservableObject {
     // MARK: Notifications
 
     func post(_ title: String, _ body: String) {
+        Shared.webhooks.send(title: title, message: body)
         guard notificationsOn else { return }
         let c = UNMutableNotificationContent()
         c.title = title

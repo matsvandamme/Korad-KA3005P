@@ -133,7 +133,7 @@ enum Manual {
 
             When you click **Install Update**, the app quits, replaces itself and opens again. It won't install while the output is on.
 
-            The update check is the app's only connection outside your Mac. Turn it off in Settings.
+            Apart from a webhook you set up yourself, the update check is the app's only connection outside your Mac. Turn it off in Settings.
             """),
         ManualTopic(id: "keys", title: "Keyboard shortcuts", symbol: "keyboard", body: """
             - ⌘. — Turn output off immediately (skips soft end)
@@ -150,11 +150,20 @@ enum Manual {
         ManualTopic(id: "scripts", title: "Scripts, MCP and API", symbol: "terminal", body: """
             **Command line.** ka3005p.py controls the supply from Terminal (status, set, on, off, watch and more) and can be used as a Python library.
 
-            **MCP server.** ka3005p_mcp.py lets Claude and other MCP clients read and control the supply.
+            **MCP server.** The MCP server included in the app lets AI assistants read and control the supply. To set it up, open the **Log & API** tab and click **Add** next to Claude Code, Codex, Claude Desktop, Cursor or VS Code, then restart that assistant. **Show Setup** shows the command or configuration entry if you prefer to add it yourself. Existing configuration files are backed up first (with the extension .ka3005p-backup).
 
             **Local API.** The app serves JSON at http://127.0.0.1:53005, reachable only from this Mac. The **Log & API** tab lists the endpoints.
 
             While the app is running, all three go through it and its limits and cut-offs apply. See the README on GitHub for details.
+            """),
+        ManualTopic(id: "webhooks", title: "Webhooks", symbol: "paperplane", body: """
+            A webhook sends supply events to a web address, for example to get a message in Slack, Discord or ntfy, or to trigger an automation in Home Assistant.
+
+            1. Choose **KA3005P › Settings…** and find **Webhook**.
+            2. Enter the URL and choose the format: JSON, Slack, Discord or ntfy.
+            3. Select **Send events to a webhook** and click **Send Test**.
+
+            Events are sent for cut-offs, current limiting, the output switching off unexpectedly, charge and sequence results, and a lost USB connection. You can also include the output switching on and off. In JSON format, each message includes an event name (such as charge_complete) and the current readings.
             """),
         ManualTopic(id: "accuracy", title: "Accuracy", symbol: "ruler", body: """
             - The supply's current reading shows 0 below about 4 mA and reads up to 3 mA low below 30 mA. Low-current readings and charge and energy totals are affected.

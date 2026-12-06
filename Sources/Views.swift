@@ -725,6 +725,12 @@ struct LogTab: View {
     @ObservedObject var m: PSUModel
 
     var body: some View {
+        ScrollView {
+            content.padding(.trailing, 8)
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             GroupBox("CSV logging") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -770,12 +776,12 @@ struct LogTab: View {
                 .padding(6)
             }
 
-            GroupBox("Scripts and MCP") {
-                Caption("While this app is running, ka3005p.py and the MCP server (ka3005p_mcp.py) go through this API automatically, so the app keeps the port and its soft limits apply. When the app is closed they talk to the supply directly.")
+            GroupBox("AI Assistants (MCP)") {
+                MCPSetupView()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6)
             }
-            Spacer()
+            Caption("Webhooks are set up in Settings (⌘,).")
         }
     }
 }

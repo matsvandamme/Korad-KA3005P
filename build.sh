@@ -47,6 +47,8 @@ else
     swiftc -O -swift-version 5 -parse-as-library Sources/*.swift -o "$APP/Contents/MacOS/KA3005P"
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The CLI and MCP server ship inside the app, so "Add" in the Log & API tab can point at them.
+cp ka3005p.py ka3005p_mcp.py "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
