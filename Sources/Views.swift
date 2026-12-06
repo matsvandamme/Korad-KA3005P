@@ -241,7 +241,9 @@ struct SetpointRow: View {
                     .help("+ " + stepHelp)
             }
             .buttonRepeatBehavior(.enabled)
+            // Fixed width so crossing 10 V doesn't resize the column.
             Text(current).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 64, alignment: .trailing)
         }
     }
 
@@ -371,6 +373,20 @@ struct SeriesChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
             .chartYAxisLabel(unit)
+            // Fixed-width axis labels: otherwise the plot area resizes (and everything in it
+            // jumps sideways) whenever a rescale changes the label widths, e.g. "5" -> "12.5".
+            .chartYAxis {
+                AxisMarks(position: .trailing) { mark in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let v = mark.as(Double.self) {
+                            Text(v.formatted(.number.precision(.significantDigits(1...3))))
+                                .monospacedDigit()
+                                .frame(width: 34, alignment: .leading)
+                        }
+                    }
+                }
+            }
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 6)) { _ in
                     AxisGridLine()
