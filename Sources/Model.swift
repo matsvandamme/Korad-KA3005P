@@ -52,7 +52,7 @@ struct Step: Codable, Identifiable, Equatable {
 final class PSUModel: ObservableObject {
     typealias Done = (String?) -> Void
 
-    static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0]
+    static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0, 30.0]
     static let quickAmps = [0.05, 0.1, 0.5, 1.0, 2.0, 5.0]
     private static let historyCap = 120_000  // ~5 h at ~6 readings per second
 

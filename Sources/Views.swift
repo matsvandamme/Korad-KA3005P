@@ -118,7 +118,7 @@ struct ControlPanel: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Caption("Quick voltage")
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     ForEach(PSUModel.quickVolts, id: \.self) { v in
                         Button(String(format: "%g V", v)) {
                             m.apply(volts: v)
