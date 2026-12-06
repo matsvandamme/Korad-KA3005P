@@ -22,6 +22,7 @@ struct ContentView: View {
             HStack(alignment: .top, spacing: 0) {
                 ScrollView { ControlPanel(m: m).padding(16) }
                     .frame(width: 370)
+                    .background(Brand.canvas)
                 Divider()
                 TabView {
                     ChartTab(m: m).padding(12).tabItem { Text("Chart") }
@@ -35,6 +36,7 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 980, minHeight: 660)
+        .tint(Brand.blue)
     }
 }
 
@@ -43,6 +45,9 @@ struct ConnectionBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            VMATLockup(height: 20)
+            Text("KA3005P").font(.headline).foregroundStyle(.secondary)
+            Divider().frame(height: 18).padding(.horizontal, 4)
             Circle()
                 .fill(m.connected ? Color.green : (m.connecting ? Color.orange : Color.secondary))
                 .frame(width: 9, height: 9)
@@ -52,6 +57,7 @@ struct ConnectionBar: View {
                 Text(e).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
             Spacer()
+            AppearancePicker(m: m)
             Picker("Port", selection: $m.selectedPort) {
                 ForEach(m.ports, id: \.self) { p in
                     let port = p.replacingOccurrences(of: "/dev/cu.", with: "")
@@ -82,8 +88,8 @@ struct ControlPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 8) {
-                Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: .green)
-                Meter(value: String(format: "%5.3f", m.iout), unit: "A", lit: m.outputOn && !m.cv, color: .red)
+                Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: Brand.blue)
+                Meter(value: String(format: "%5.3f", m.iout), unit: "A", lit: m.outputOn && !m.cv, color: Brand.current)
                 HStack {
                     Text(String(format: "%.2f W", m.power)).monospacedDigit()
                     Spacer()
@@ -211,12 +217,13 @@ struct Meter: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(value).font(.system(size: 48, weight: .medium, design: .monospaced))
+            Text(value).font(.system(size: 48, weight: .medium, design: .monospaced)).foregroundStyle(Brand.ink)
             Text(unit).font(.title2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.background.secondary))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Brand.card))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(lit ? color : .clear, lineWidth: 2))
     }
 }
@@ -230,7 +237,7 @@ struct ModeBadge: View {
                 .font(.caption.bold())
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Color.green : Color.red).opacity(0.25))
+                .background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Brand.blue : Brand.current).opacity(0.25))
         }
     }
 }
@@ -429,10 +436,10 @@ struct ChartTab: View {
                 Spacer()
                 Button("Clear") { m.clearHistory() }
             }
-            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: .green)
-            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: .red)
+            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.blue)
+            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current)
             if prefs.showPower {
-                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: .orange)
+                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power)
             }
         }
     }
@@ -785,5 +792,6 @@ struct MenuPanel: View {
         }
         .padding(14)
         .frame(width: 280)
+        .tint(Brand.blue)
     }
 }

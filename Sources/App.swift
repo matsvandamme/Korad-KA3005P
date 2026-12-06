@@ -14,6 +14,7 @@ enum Shared {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
+        Shared.model.appearance.apply()  // didSet doesn't run for the value set in init
         _ = Shared.api
     }
 
@@ -65,6 +66,18 @@ struct SupplyMenu: View {
     }
 }
 
+/// View › Appearance: Automatic / Light / Dark.
+struct AppearanceMenu: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        Picker("Appearance", selection: $m.appearance) {
+            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+        }
+        Divider()
+    }
+}
+
 @main
 struct KA3005PApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -76,6 +89,7 @@ struct KA3005PApp: App {
         .defaultSize(width: 1040, height: 700)
         .commands {
             CommandMenu("Supply") { SupplyMenu(m: Shared.model) }
+            CommandGroup(before: .toolbar) { AppearanceMenu(m: Shared.model) }
         }
 
         MenuBarExtra {

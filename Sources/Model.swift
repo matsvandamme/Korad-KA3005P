@@ -98,6 +98,12 @@ final class PSUModel: ObservableObject {
         }
     }
     @Published private(set) var ramp: Ramp?
+    @Published var appearance: Appearance {
+        didSet {
+            UserDefaults.standard.set(appearance.rawValue, forKey: "appearance")
+            appearance.apply()
+        }
+    }
     @Published var portNames: [String: String] = [:]
 
     // Memory editor: M1–M5 as last read from the supply (nil = not read yet)
@@ -187,6 +193,9 @@ final class PSUModel: ObservableObject {
         beepOn = d.object(forKey: "beep") as? Bool ?? true
         softStart = d.bool(forKey: "softStart")
         softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
+        // KA3005P_APPEARANCE=light|dark overrides the saved choice (screenshots, testing).
+        appearance = (ProcessInfo.processInfo.environment["KA3005P_APPEARANCE"] ?? d.string(forKey: "appearance"))
+            .flatMap(Appearance.init(rawValue:)) ?? .auto
         softEnd = d.bool(forKey: "softEnd")
         softEndSeconds = d.object(forKey: "softEndSeconds") as? Double ?? 1.0
         charge = PSUModel.load("charge") ?? ChargeSettings()

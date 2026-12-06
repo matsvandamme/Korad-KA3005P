@@ -1,0 +1,185 @@
+// VMAT look: brand colours, light / dark / automatic appearance, and the logo.
+
+import AppKit
+import SwiftUI
+
+enum Brand {
+    /// VMAT blue, from the logo. Accent, selection, the voltage trace and a lit CV readout.
+    static let blue = Color(rgb: 0x4069FF)
+    /// Logo wordmark and readout digits: near-black in light mode, near-white in dark.
+    static let ink = Color.dynamic(light: 0x0A0A0A, dark: 0xF2F4F8)
+    /// Window background behind the front panel, and the readout cards on it.
+    static let canvas = Color.dynamic(light: 0xF3F5FA, dark: 0x0F1116)
+    static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x1A1D25)
+    // Safety colours stay conventional: green = output on, red family = current limit / trips.
+    static let current = Color(rgb: 0xF0504A)
+    static let power = Color(rgb: 0xF2A23A)
+}
+
+extension Color {
+    init(rgb: UInt32) {
+        self.init(.sRGB, red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255,
+                  blue: Double(rgb & 0xFF) / 255)
+    }
+
+    static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
+    }
+}
+
+/// Light, dark, or following macOS. Applied app-wide, so the menu bar panel follows too.
+enum Appearance: String, CaseIterable, Identifiable {
+    case auto, light, dark
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .auto: return "Automatic"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .auto: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+
+    func apply() {
+        switch self {
+        case .auto: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+// MARK: - Logo
+
+/// The VMAT logo, drawn from the paths in vmat-logo.svg so it stays sharp at any size.
+enum VMATLogo {
+    /// The mark: four triangles in a 64 × 64 grid, rounded by a 3-unit round-joined stroke.
+    static let mark = SVGPath("M1.5 1.5H29.5V29.5Z M34.5 1.5H62.5V29.5Z M1.5 34.5H29.5V62.5Z M34.5 34.5H62.5V62.5Z")
+    static let markBounds = CGRect(x: 0, y: 0, width: 64, height: 64)
+    /// The "VMAT" wordmark.
+    static let wordmark = SVGPath("""
+        M28.125,397.135 L0.000,327.967 L17.111,327.967 L36.609,378.611 L56.004,327.967 L72.312,327.967 L44.562,397.135 Z \
+        M87.812,397.135 L87.138,396.213 L87.138,327.967 L101.522,327.967 L102.628,327.967 L125.711,363.250 \
+        L149.122,327.967 L163.593,327.967 L163.593,397.135 L148.756,397.135 L148.756,354.583 L131.616,380.006 \
+        L120.609,379.922 L119.360,379.922 L102.324,354.562 L102.324,397.135 Z M178.625,397.135 L178.125,397.135 \
+        L204.349,327.967 L222.594,327.967 L248.875,397.135 L232.801,397.135 L227.234,384.628 L199.438,384.628 \
+        L198.141,385.578 L193.444,397.135 Z M282.062,397.135 L281.124,396.474 L281.124,341.250 L258.255,341.250 \
+        L258.255,327.967 L320.000,327.967 L320.000,341.249 L296.875,341.249 L296.875,397.135 Z \
+        M222.897,371.648 L222.897,370.188 L213.281,344.250 L203.362,371.648 Z
+        """)
+    static let wordmarkBounds = CGRect(x: 0, y: 327.967, width: 320, height: 69.168)
+}
+
+/// An absolute-coordinate SVG path (M, L, H, V, Z: all the logo uses).
+struct SVGPath {
+    let path: Path
+
+    init(_ d: String) {
+        var p = Path()
+        var cmd: Character = "M"
+        var nums: [CGFloat] = []
+        var current = CGPoint.zero
+        func flush() {
+            switch cmd {
+            case "M", "L":
+                var i = 0
+                while i + 1 < nums.count {
+                    current = CGPoint(x: nums[i], y: nums[i + 1])
+                    if cmd == "M" && i == 0 { p.move(to: current) } else { p.addLine(to: current) }
+                    i += 2
+                }
+            case "H": for x in nums { current.x = x; p.addLine(to: current) }
+            case "V": for y in nums { current.y = y; p.addLine(to: current) }
+            case "Z": p.closeSubpath()
+            default: break
+            }
+            nums = []
+        }
+        var token = ""
+        func endNumber() {
+            if let v = Double(token) { nums.append(CGFloat(v)) }
+            token = ""
+        }
+        for ch in d {
+            if "MLHVZ".contains(ch) {
+                endNumber()
+                flush()
+                cmd = ch
+                if ch == "Z" {
+                    flush()
+                    cmd = " "  // closed: don't close again at the next command
+                }
+            } else if ch == " " || ch == "," || ch == "\n" {
+                endNumber()
+            } else {
+                token.append(ch)
+            }
+        }
+        endNumber()
+        flush()
+        path = p
+    }
+}
+
+/// Scales an SVGPath from its own coordinate box into the frame, keeping its proportions.
+struct SVGShape: Shape {
+    let svg: SVGPath
+    let bounds: CGRect
+
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width / bounds.width, rect.height / bounds.height)
+        let t = CGAffineTransform(translationX: rect.midX - bounds.midX * s, y: rect.midY - bounds.midY * s)
+            .scaledBy(x: s, y: s)
+        return svg.path.applying(t)
+    }
+}
+
+/// Mark and wordmark side by side, for the window header.
+struct VMATLockup: View {
+    var height: CGFloat = 22
+
+    var body: some View {
+        HStack(spacing: height * 0.35) {
+            // Fill plus a round-joined stroke gives the logo's rounded triangle corners.
+            let mark = SVGShape(svg: VMATLogo.mark, bounds: VMATLogo.markBounds)
+            ZStack {
+                mark.fill(Brand.blue)
+                mark.stroke(Brand.blue, style: StrokeStyle(lineWidth: height * 3 / 64, lineJoin: .round))
+            }
+            .frame(width: height, height: height)
+            SVGShape(svg: VMATLogo.wordmark, bounds: VMATLogo.wordmarkBounds)
+                .fill(Brand.ink)
+                .frame(width: height * 0.55 * 320 / 69.168, height: height * 0.55)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("VMAT")
+    }
+}
+
+/// Automatic / Light / Dark as three symbol buttons, for the window header.
+struct AppearancePicker: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        Picker("Appearance", selection: $m.appearance) {
+            ForEach(Appearance.allCases) { a in
+                Image(systemName: a.symbol).help(a.label).tag(a)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 96)
+        .help("Appearance: automatic (follows macOS), light or dark")
+    }
+}

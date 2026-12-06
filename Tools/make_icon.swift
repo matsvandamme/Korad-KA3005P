@@ -1,4 +1,4 @@
-// Renders the app icon (white lightning bolt on a red-orange rounded square)
+// Renders the app icon (white lightning bolt on a VMAT-blue rounded square)
 // into an .iconset folder. Usage: make_icon <output.iconset>
 //
 // The bolt is a drawn path rather than an SF Symbol, so it renders the same
@@ -27,14 +27,14 @@ func render(_ px: Int) -> CGImage {
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: color(0x000000, 0.3))
     ctx.addPath(body)
-    ctx.setFillColor(color(0xC4122F))
+    ctx.setFillColor(color(0x2443C9))
     ctx.fillPath()
     ctx.restoreGState()
 
     ctx.saveGState()
     ctx.addPath(body)
     ctx.clip()
-    let gradient = CGGradient(colorsSpace: sRGB, colors: [color(0xFF6A3D), color(0xC4122F)] as CFArray,
+    let gradient = CGGradient(colorsSpace: sRGB, colors: [color(0x5C80FF), color(0x2443C9)] as CFArray,
                               locations: [0, 1])!
     ctx.drawLinearGradient(gradient, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
     ctx.restoreGState()
@@ -45,7 +45,7 @@ func render(_ px: Int) -> CGImage {
     bolt.addLines(between: points.map { CGPoint(x: $0.0, y: 1024 - $0.1) })
     bolt.closeSubpath()
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -6), blur: 14, color: color(0x5A0010, 0.45))
+    ctx.setShadow(offset: CGSize(width: 0, height: -6), blur: 14, color: color(0x0B1A66, 0.45))
     ctx.addPath(bolt)
     ctx.setFillColor(color(0xFFFFFF))
     ctx.fillPath()

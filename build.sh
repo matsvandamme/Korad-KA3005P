@@ -28,8 +28,8 @@ APP=build/KA3005P.app
 DEST=/Applications/KA3005P.app
 mkdir -p build
 
-# Icon: render once, then reuse.
-if [ ! -f build/AppIcon.icns ]; then
+# Icon: render once, then reuse until make_icon.swift changes.
+if [ ! -f build/AppIcon.icns ] || [ Tools/make_icon.swift -nt build/AppIcon.icns ]; then
     swiftc -O Tools/make_icon.swift -o build/make_icon
     rm -rf build/AppIcon.iconset
     build/make_icon build/AppIcon.iconset
