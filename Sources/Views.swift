@@ -85,10 +85,17 @@ struct ControlPanel: View {
             .opacity(m.connected ? 1 : 0.4)
 
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                // Max voltage is blocked while the output is on: one click would put the full
+                // soft-limit voltage on whatever is connected.
                 SetpointRow(label: "Voltage", text: $m.voltsText, current: String(format: "%.2f V", m.vset),
-                            placeholder: String(format: "%.2f", m.vset), max: m.limits.maxVolts) { m.apply(volts: $0) }
+                            placeholder: String(format: "%.2f", m.vset), max: m.limits.maxVolts,
+                            maxEnabled: !m.outputOn,
+                            maxHelp: m.outputOn ? "Turn the output off to jump to max voltage"
+                                                : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts)) { m.apply(volts: $0) }
                 SetpointRow(label: "Current", text: $m.ampsText, current: String(format: "%.3f A", m.iset),
-                            placeholder: String(format: "%.3f", m.iset), max: m.limits.maxAmps) { m.apply(amps: $0) }
+                            placeholder: String(format: "%.3f", m.iset), max: m.limits.maxAmps,
+                            maxEnabled: true,
+                            maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps)) { m.apply(amps: $0) }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -185,6 +192,8 @@ struct SetpointRow: View {
     let current: String
     let placeholder: String
     let max: Double
+    let maxEnabled: Bool
+    let maxHelp: String
     let apply: (Double) -> Void
 
     var body: some View {
@@ -193,11 +202,12 @@ struct SetpointRow: View {
             Text(label)
             TextField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 80)
+                .frame(width: 70)
                 .foregroundStyle(valid ? Color.primary : Color.red)
                 .help(String(format: "0 – %g (soft limit)", max))
                 .onSubmit(submit)
             Button("Set", action: submit).disabled(text.wrappedValue.isEmpty || !valid)
+            Button("Max") { apply(max) }.disabled(!maxEnabled).help(maxHelp)
             Text(current).monospacedDigit().foregroundStyle(.secondary)
         }
     }
