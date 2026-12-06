@@ -154,7 +154,8 @@ final class APIServer {
             m.apply(volts: volts, amps: amps, done: respond)
         case ("POST", "/output"):
             guard let on = json["on"] as? Bool else { return bad("Give on: true/false") }
-            m.setOutput(on, done: respond)
+            // Soft start applies by default; an off from a script is meant now, so soft end is opt-in.
+            m.setOutput(on, soft: json["soft"] as? Bool ?? on, done: respond)
         case ("POST", "/protection"):
             let ovp = json["ovp"] as? Bool, ocp = json["ocp"] as? Bool
             if ovp == nil && ocp == nil { return bad("Give ovp and/or ocp") }

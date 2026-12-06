@@ -53,6 +53,7 @@ final class PSUModel: ObservableObject {
     typealias Done = (String?) -> Void
 
     static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0]
+    static let quickAmps = [0.05, 0.1, 0.5, 1.0, 2.0, 5.0]
     private static let historyCap = 120_000  // ~5 h at ~6 readings per second
 
     // Connection
@@ -77,15 +78,27 @@ final class PSUModel: ObservableObject {
     @Published var ocp: Bool { didSet { UserDefaults.standard.set(ocp, forKey: "ocp") } }
     @Published var beepOn: Bool { didSet { UserDefaults.standard.set(beepOn, forKey: "beep") } }
 
-    // Soft start: ramp the voltage up when the output is switched on
+    // Soft start / soft end: ramp the voltage up when the output is switched on, and down
+    // before it's switched off
+    static let rampSeconds = 0.2...60.0
     @Published var softStart: Bool { didSet { UserDefaults.standard.set(softStart, forKey: "softStart") } }
     @Published var softStartSeconds: Double {
         didSet {
-            let c = min(max(softStartSeconds, 0.2), 5)
+            let c = softStartSeconds.clamped(to: Self.rampSeconds)
             if c != softStartSeconds { softStartSeconds = c; return }
             UserDefaults.standard.set(softStartSeconds, forKey: "softStartSeconds")
         }
     }
+    @Published var softEnd: Bool { didSet { UserDefaults.standard.set(softEnd, forKey: "softEnd") } }
+    @Published var softEndSeconds: Double {
+        didSet {
+            let c = softEndSeconds.clamped(to: Self.rampSeconds)
+            if c != softEndSeconds { softEndSeconds = c; return }
+            UserDefaults.standard.set(softEndSeconds, forKey: "softEndSeconds")
+        }
+    }
+    @Published private(set) var ramp: Ramp?
+    @Published var portNames: [String: String] = [:]
 
     // Memory editor: M1–M5 as last read from the supply (nil = not read yet)
     @Published var memories: [MemorySlot?] = Array(repeating: nil, count: 5)
@@ -172,6 +185,8 @@ final class PSUModel: ObservableObject {
         beepOn = d.object(forKey: "beep") as? Bool ?? true
         softStart = d.bool(forKey: "softStart")
         softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
+        softEnd = d.bool(forKey: "softEnd")
+        softEndSeconds = d.object(forKey: "softEndSeconds") as? Double ?? 1.0
         charge = PSUModel.load("charge") ?? ChargeSettings()
         var saved: Limits = PSUModel.load("limits") ?? Limits()
         // The hardware maximum used to be 5 A; a soft limit still at that old default
@@ -203,7 +218,10 @@ final class PSUModel: ObservableObject {
     func refreshPorts() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
         let found = names.filter { $0.hasPrefix("cu.usbmodem") }.sorted().map { "/dev/" + $0 }
-        if found != ports { ports = found }
+        if found != ports {
+            ports = found
+            portNames = Dictionary(uniqueKeysWithValues: found.compactMap { p in usbDeviceName(p).map { (p, $0) } })
+        }
         if !ports.contains(selectedPort) {
             selectedPort = ports.first { $0.contains("usbmodemNT") } ?? ports.first ?? ""
         }
@@ -219,6 +237,7 @@ final class PSUModel: ObservableObject {
     func disconnect() {
         autoReconnect = false
         stopSequence(turnOff: false)
+        ramp = nil
         idn = nil
         queue.async { self.psu = nil }
     }
@@ -261,6 +280,7 @@ final class PSUModel: ObservableObject {
         idn = nil
         self.error = error.localizedDescription
         nextRetry = Date().addingTimeInterval(2)
+        ramp = nil
         if seqRunning { seqRunning = false; seqIndex = nil }
         if chargeActive {
             // The supply keeps going at its last setpoints; only the end-of-charge check is lost.
@@ -276,6 +296,7 @@ final class PSUModel: ObservableObject {
         if connected {
             guard !pollInFlight else { return }
             pollInFlight = true
+            if let r = ramp { rampStep(r); return }
             pollCount += 1
             // Re-read setpoints now and then in case someone turns the front-panel knob.
             let full = pollCount % 4 == 0
@@ -326,6 +347,13 @@ final class PSUModel: ObservableObject {
         }
         guard connected else { return reject("Not connected", done) }
         guard !chargeActive else { return reject("The charger controls the setpoints; stop it first", done) }
+        var volts = volts
+        if let r = ramp, let v = volts {
+            // Soft start heads for the new voltage instead; a soft end can't be redirected.
+            guard r.up else { return reject("The output is ramping down to switch off", done) }
+            ramp?.retarget(v)
+            volts = nil
+        }
         message = nil
         // Current first, so raising both never briefly runs at the new voltage with the old limit.
         run({ dev in
@@ -336,43 +364,107 @@ final class PSUModel: ObservableObject {
         return nil
     }
 
-    func setOutput(_ on: Bool, done: Done? = nil) {
+    /// Switches the output, ramping the voltage per the soft start / soft end settings.
+    /// `soft: false` switches at once (⌘. "Output Off", sequences). Pressing Output during
+    /// a ramp switches off at once. `done` is called as soon as a ramp has begun.
+    func setOutput(_ on: Bool, soft: Bool = true, done: Done? = nil) {
         guard connected else { reject("Not connected", done); return }
         if chargeActive {
             if on { reject("A charge is running", done) } else { stopCharge(done: done) }
             return
         }
-        let ramp = on && softStart && !outputOn
-        if on {
-            if vset > limits.maxVolts + 0.001 || iset > limits.maxAmps + 0.0005 {
-                reject("Setpoints exceed the soft limits; lower them first", done)
-                return
+        if let r = ramp {
+            if on {
+                if r.up { done?(nil) } else { reject("The output is ramping down to switch off", done) }
+            } else {
+                ramp = nil
+                switchOff(restoring: r.restore, done: done)
             }
-            // OVP trips when the terminals sit above VSET, which is exactly what a
-            // charged capacitor or battery does while VSET ramps up from 0.
-            if ramp && ovp {
-                reject("Soft start can't be used with OVP on; turn one of them off", done)
-                return
-            }
-            lastTrip = nil
-        } else {
-            expectingOff = true
+            return
         }
         message = nil
-        let target = vset
-        let steps = max(3, Int((softStartSeconds / 0.06).rounded()))
-        run({ dev in
-            if ramp {
-                // One block on the serial queue, so no poll lands mid-ramp.
-                try dev.setVoltage(0)
-                try dev.setOutput(true)
-                for k in 1...steps { try dev.setVoltage(target * Double(k) / Double(steps)) }
-            } else {
-                try dev.setOutput(on)
+        if !on {
+            // Never refuse an off: with OVP on it just skips the soft end, since OVP trips
+            // when the terminals sit above VSET, as a charged capacitor does while VSET falls.
+            guard soft, softEnd, outputOn, vset > 0 else { switchOff(done: done); return }
+            if ovp {
+                switchOff(done: done)
+                message = "Soft end skipped: it can't be used with OVP on"
+                return
             }
-            usleep(200_000)  // let the output settle before reading back
+            ramp = Ramp(up: false, from: vset, to: 0, restore: vset, seconds: softEndSeconds)
+            done?(nil)
+            return
+        }
+        if vset > limits.maxVolts + 0.001 || iset > limits.maxAmps + 0.0005 {
+            reject("Setpoints exceed the soft limits; lower them first", done)
+            return
+        }
+        lastTrip = nil
+        guard soft, softStart, !outputOn, vset > 0 else {
+            run({ dev in
+                try dev.setOutput(true)
+                usleep(200_000)  // let the output settle before reading back
+                return try dev.readAll()
+            }, done: done)
+            return
+        }
+        // OVP trips when the terminals sit above VSET, which is exactly what a
+        // charged capacitor or battery does while VSET ramps up from 0.
+        if ovp {
+            reject("Soft start can't be used with OVP on; turn one of them off", done)
+            return
+        }
+        // The ramp itself runs in steps from the poll timer (rampStep), so readings, cut-offs
+        // and Output Off keep working throughout. Its steps queue behind this block.
+        ramp = Ramp(up: true, from: 0, to: vset, restore: vset, seconds: softStartSeconds)
+        run({ dev in
+            try dev.setVoltage(0)
+            try dev.setOutput(true)
+            return try dev.readAll()
+        }, done: { err in
+            if err != nil { self.ramp = nil }
+            done?(err)
+        })
+    }
+
+    /// OUT0, then the setpoint a ramp had moved away from.
+    private func switchOff(restoring volts: Double? = nil, done: Done? = nil) {
+        expectingOff = true
+        run({ dev in
+            try dev.setOutput(false)
+            if let volts { try dev.setVoltage(volts) }
+            usleep(200_000)
             return try dev.readAll()
         }, done: done)
+    }
+
+    /// One slice of a ramp (~0.15 s of voltage steps, ~60 ms apart), then a reading.
+    private func rampStep(_ r: Ramp) {
+        run({ dev in
+            let until = Date().addingTimeInterval(0.15)
+            var v = r.volts(at: Date())
+            repeat {
+                try dev.setVoltage(v)
+                v = r.volts(at: Date())
+            } while Date() < until && Date() < r.end
+            var reading = try dev.measure()
+            reading.vset = v
+            return reading
+        }, done: { err in
+            self.pollInFlight = false
+            // The ramp may have been retargeted (same id) or cancelled meanwhile.
+            guard err == nil, let cur = self.ramp, cur.id == r.id, Date() >= cur.end else { return }
+            self.ramp = nil
+            if cur.up {
+                self.run { dev in
+                    try dev.setVoltage(cur.to)
+                    return try dev.readAll()
+                }
+            } else {
+                self.switchOff(restoring: cur.restore)
+            }
+        })
     }
 
     func setBeep(_ on: Bool, done: Done? = nil) {
@@ -436,13 +528,10 @@ final class PSUModel: ObservableObject {
 
     private func emergencyOff(_ reason: String) {
         lastTrip = reason
-        expectingOff = true
         stopSequence(turnOff: false)
-        run { dev in
-            try dev.setOutput(false)
-            usleep(200_000)
-            return try dev.readAll()
-        }
+        let restore = ramp?.restore
+        ramp = nil
+        switchOff(restoring: restore)
         post("Output switched off", reason)
     }
 
@@ -499,6 +588,13 @@ final class PSUModel: ObservableObject {
             } else if !expectingOff {
                 post("Output switched off", "The supply turned its output off (OVP/OCP trip or front panel).")
                 stopSequence(turnOff: false)
+                if let r = ramp {
+                    ramp = nil
+                    run { dev in
+                        try dev.setVoltage(r.restore)
+                        return try dev.readAll()
+                    }
+                }
             }
         }
         if !outputOn, !confirmedOn { expectingOff = false }
@@ -650,6 +746,7 @@ final class PSUModel: ObservableObject {
         guard !steps.isEmpty else { return reject("The sequence has no steps", nil) }
         guard !seqRunning else { return reject("A sequence is already running", nil) }
         guard !chargeActive else { return reject("Stop the charger first", nil) }
+        guard ramp == nil else { return reject("Wait for the soft start or soft end to finish", nil) }
         if let bad = steps.firstIndex(where: { $0.volts > limits.maxVolts || $0.amps > limits.maxAmps || $0.volts < 0 || $0.amps < 0 }) {
             return reject("Step \(bad + 1) is outside the soft limits", nil)
         }
@@ -665,7 +762,7 @@ final class PSUModel: ObservableObject {
         seqRunning = false
         seqIndex = nil
         seqStepStarted = nil
-        if turnOff { setOutput(false) }
+        if turnOff { setOutput(false, soft: false) }
     }
 
     private func enterStep(_ i: Int) {
@@ -731,6 +828,9 @@ final class PSUModel: ObservableObject {
             "last_trip": lastTrip ?? NSNull(),
             "beep": beepOn,
             "soft_start": ["on": softStart, "seconds": softStartSeconds],
+            "soft_end": ["on": softEnd, "seconds": softEndSeconds],
+            "ramp": ramp.map { ["direction": $0.up ? "up" : "down", "to_volts": $0.up ? $0.to : 0,
+                                "seconds_left": max(0, $0.end.timeIntervalSinceNow)] as [String: Any] } ?? NSNull(),
             "charger": chargerDict(),
             "message": message ?? NSNull(),
         ]

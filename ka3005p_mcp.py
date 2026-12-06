@@ -55,8 +55,11 @@ TOOLS = [
     {
         "name": "set_output",
         "description": "Turn the output ON or OFF. ON energizes the terminals and whatever is connected to them: "
-                       "check the setpoints with get_status first.",
-        "inputSchema": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]},
+                       "check the setpoints with get_status first. Through KA3005P.app, switching on uses its soft start "
+                       "setting (pass soft=false to skip it) and switching off is immediate (pass soft=true for its "
+                       "soft end). A ramp runs after the call returns; get_status shows it under 'ramp'.",
+        "inputSchema": {"type": "object", "properties": {"on": {"type": "boolean"}, "soft": {"type": "boolean"}},
+                        "required": ["on"]},
     },
     {
         "name": "set_protection",
@@ -223,7 +226,7 @@ def energized(psu, status, body):
     try:
         result = body()
     finally:
-        psu.output(False)
+        psu.output(False, soft=False)
     # Restoring can be refused (e.g. old setpoints above a soft limit); don't lose the result over it.
     try:
         psu.call("POST", "/set", {"amps": a0, "volts": v0})
@@ -262,7 +265,7 @@ def measure_resistance(psu, status, max_watts):
         i_probe = min(0.1, max_a)
         v_probe = min(max_v, max_watts / i_probe)
         psu.call("POST", "/set", {"amps": i_probe, "volts": v_probe})
-        psu.output(True)
+        psu.output(True, soft=False)
         probe = settle_read(psu, reads=1)[0]
         if probe["amps"] < 0.004:
             return {"result": f"open circuit or above ~{v_probe / 0.004:.0f} Ω (current below the 4 mA readback floor "
@@ -303,7 +306,7 @@ def trace_iv(psu, status, a):
 
     def body():
         psu.call("POST", "/set", {"amps": i_lim, "volts": v_start})
-        psu.output(True)
+        psu.output(True, soft=False)
         rows = []
         for k in range(n):
             v = v_start + (v_stop - v_start) * k / (n - 1)
@@ -398,7 +401,7 @@ def call_tool(name, args):
         elif name == "set_current":
             psu.set_current(float(args["amps"]))
         elif name == "set_output":
-            psu.output(bool(args["on"]))
+            psu.output(bool(args["on"]), soft=args.get("soft"))
             if via == "direct":
                 time.sleep(0.2)  # let the output settle before measuring
         elif name == "set_protection":

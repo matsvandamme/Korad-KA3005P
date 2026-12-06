@@ -123,7 +123,8 @@ class KA3005P:
             raise ValueError(f"current must be 0..{MAX_AMPS} A")
         self._write(f"ISET1:{amps:05.3f}")
 
-    def output(self, on):
+    def output(self, on, soft=None):
+        # No soft start/end without the app: the supply switches at once.
         self._write("OUT1" if on else "OUT0")
 
     def ovp(self, on):
@@ -198,8 +199,13 @@ class AppClient:
     def set_current(self, amps):
         self.call("POST", "/set", {"amps": amps})
 
-    def output(self, on):
-        self.call("POST", "/output", {"on": bool(on)})
+    def output(self, on, soft=None):
+        """soft: use the app's soft start/end settings; the call returns once a ramp has begun.
+        Default: soft start when switching on, off at once."""
+        body = {"on": bool(on)}
+        if soft is not None:
+            body["soft"] = bool(soft)
+        self.call("POST", "/output", body)
 
     def ovp(self, on):
         self.call("POST", "/protection", {"ovp": bool(on)})

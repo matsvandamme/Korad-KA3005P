@@ -4,7 +4,7 @@ A native Mac app, a command-line script and an MCP server for the **Korad KA3005
 
 ![KA3005P app](docs/screenshot.png)
 
-- **App**: live readouts, setpoints, quick voltages, an M1–M5 memory editor, OVP/OCP, beeper, soft start, live V/I/P charts, CSV logging, step sequences and voltage ramps, a CC/CV battery charger, soft limits, automatic cut-offs, notifications, keyboard shortcuts and a menu bar readout.
+- **App**: live readouts, setpoints, quick voltages and currents, an M1–M5 memory editor, OVP/OCP, beeper, soft start and soft end, live V/I/P charts, CSV logging, step sequences and voltage ramps, a CC/CV battery charger, soft limits, automatic cut-offs, notifications, keyboard shortcuts and a menu bar readout.
 - **`ka3005p.py`**: command-line control and a small Python library.
 - **`ka3005p_mcp.py`**: MCP server, so Claude (or another MCP client) can read and drive the supply, run sequences and charges, and measure resistors and IV curves.
 
@@ -48,7 +48,7 @@ The app connects automatically when it finds the supply; if not, pick the port a
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works. **Max** jumps to the soft limit; for voltage only while the output is off.
 - **Memories**: click M1–M5 to recall (output must be off), right-click to save. The **Memories** tab shows what's stored in each slot and lets you edit them; every save is read back to check it.
 - **OVP, OCP and the beeper** (Supply › Turn Beeper On/Off): the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: OVP off, OCP off, beeper on). A change made on the front panel is overwritten when the app connects.
-- **Soft start** ramps the voltage up from 0 over 0.2–5 s when the output switches on, to limit the inrush into capacitors. It can't be combined with OVP, which would trip during the ramp.
+- **Soft start** ramps the voltage up from 0 over 0.2–60 s when the output switches on, to limit the inrush into capacitors. **Soft end** ramps it down to 0 before switching off, then puts the setpoint back. Readings and cut-offs keep running during a ramp; pressing Output again switches off at once, and so do ⌘. and the cut-offs. Neither works with OVP, which would trip during the ramp: soft start is refused and soft end is skipped.
 - **Chart**: voltage, current and power over 1 min to all history.
 - **Sequence**: a list of steps (volts, amps, seconds, output on/off), or use the ramp generator to fill it. Loop and "output off at end" are optional.
 - **Charger**: CC/CV charging for Li-ion/LiPo, LiFePO4 and lead-acid (1–12 cells). Enter the capacity in mAh and pick a rate, and it fills in the charge current, end current and time limit. It ends when the current falls below a threshold, with pre-charge for deeply discharged lithium cells, a time limit and optional float for lead-acid. Lithium cells below 2.5 V per cell (LiFePO4 2.0 V) are refused as over-discharged. Li-ion/LiPo can also be charged to storage level (3.80 V per cell); a cell already above that is left alone, because the supply can't discharge it. Multi-cell lithium packs aren't balanced, so use a balance charger for those. NiMH and NiCd aren't supported. Read the checklist in the tab before the first charge.
@@ -60,7 +60,7 @@ The app connects automatically when it finds the supply; if not, pick the port a
 
 | Shortcut | Action |
 |---|---|
-| ⌘. | Output off |
+| ⌘. | Output off (at once, skipping soft end) |
 | ⌘⇧O | Output on/off |
 | ⌘E / ⌘⇧E | Edit voltage / current |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
@@ -118,7 +118,7 @@ curl -X POST -H 'Content-Type: application/json' -d '{"volts": 5, "amps": 0.5}' 
 | `GET /status` | |
 | `GET /history?seconds=60` | |
 | `POST /set` | `{"volts": 5, "amps": 0.5}` (either or both) |
-| `POST /output` | `{"on": true}` |
+| `POST /output` | `{"on": true}` (soft start applies when switching on, off is immediate; `"soft": true/false` overrides) |
 | `POST /protection` | `{"ovp": true, "ocp": false}` (either or both) |
 | `POST /recall`, `POST /save` | `{"slot": 1}` |
 | `POST /beep` | `{"on": false}` |

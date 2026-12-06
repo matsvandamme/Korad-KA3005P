@@ -37,7 +37,7 @@ struct SupplyMenu: View {
         Button(m.outputOn ? "Turn Output Off" : "Turn Output On") { m.setOutput(!m.outputOn) }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(!m.connected)
-        Button("Output Off") { m.setOutput(false) }
+        Button("Output Off") { m.setOutput(false, soft: false) }  // at once, skipping any soft end
             .keyboardShortcut(".", modifiers: .command)
             .disabled(!m.connected)
         Divider()

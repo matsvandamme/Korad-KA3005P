@@ -159,7 +159,7 @@ extension PSUModel {
         guard connected else { reject("Not connected", done); return }
         guard !chargeActive else { reject("A charge is already running", done); return }
         guard !seqRunning else { reject("Stop the sequence first", done); return }
-        guard !outputOn else { reject("Turn the output off and connect the battery before starting", done); return }
+        guard !outputOn, ramp == nil else { reject("Turn the output off and connect the battery before starting", done); return }
         if let problem = chargeProblem(s) { reject(problem, done); return }
 
         charge = s

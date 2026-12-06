@@ -53,10 +53,13 @@ struct ConnectionBar: View {
             }
             Spacer()
             Picker("Port", selection: $m.selectedPort) {
-                ForEach(m.ports, id: \.self) { Text($0.replacingOccurrences(of: "/dev/cu.", with: "")).tag($0) }
+                ForEach(m.ports, id: \.self) { p in
+                    let port = p.replacingOccurrences(of: "/dev/cu.", with: "")
+                    Text(m.portNames[p].map { "\($0) (\(port))" } ?? port).tag(p)
+                }
             }
             .labelsHidden()
-            .frame(width: 230)
+            .frame(width: 360)
             .disabled(m.connected || m.connecting)
             Button(m.connected ? "Disconnect" : "Connect") {
                 m.connected ? m.disconnect() : m.connect()
@@ -123,6 +126,15 @@ struct ControlPanel: View {
                         .disabled(v > m.limits.maxVolts)
                     }
                 }
+                Caption("Quick current")
+                HStack(spacing: 6) {
+                    ForEach(PSUModel.quickAmps, id: \.self) { a in
+                        Button(a < 0.5 ? String(format: "%.0f mA", a * 1000) : String(format: "%g A", a)) {
+                            m.apply(amps: a)
+                        }
+                        .disabled(a > m.limits.maxAmps)
+                    }
+                }
                 Caption("Memories — click to recall, right-click to save")
                 HStack(spacing: 6) {
                     ForEach(1...5, id: \.self) { n in
@@ -139,17 +151,28 @@ struct ControlPanel: View {
                 ProtectionButton(name: "OCP", state: m.ocp) { m.setProtection(ocp: $0) }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Toggle("Soft start", isOn: $m.softStart)
                     .help("When the output switches on, ramp the voltage up from 0 instead of jumping, " +
                           "to limit the inrush into capacitors. Not usable with OVP on.")
-                NumberField(value: $m.softStartSeconds, digits: 1, width: 44)
+                NumberField(value: $m.softStartSeconds, digits: 1, live: true, width: 44, range: PSUModel.rampSeconds)
                     .disabled(!m.softStart)
                 Text("s").foregroundStyle(.secondary)
                 Spacer()
+                Toggle("Soft end", isOn: $m.softEnd)
+                    .help("When the output is switched off, ramp the voltage down to 0 first, then switch off " +
+                          "and put the setpoint back. Skipped with OVP on, by ⌘. and by cut-offs.")
+                NumberField(value: $m.softEndSeconds, digits: 1, live: true, width: 44, range: PSUModel.rampSeconds)
+                    .disabled(!m.softEnd)
+                Text("s").foregroundStyle(.secondary)
             }
 
             OutputButton(m: m)
+            if let r = m.ramp {
+                Caption(r.up
+                    ? String(format: "Soft start: ramping up to %.2f V. Press Output to switch off now.", r.to)
+                    : "Soft end: ramping down, then off. Press Output to switch off now.")
+            }
             if m.chargeActive {
                 Caption("The charger is controlling the supply (Charger tab).")
             }
@@ -273,18 +296,19 @@ final class NumberFieldText: ObservableObject {
 /// `live`: the value follows every valid keystroke (sequence steps, so Run uses what's
 /// on screen). Otherwise it's committed on Return or when the field loses focus, which
 /// keeps a half-typed safety limit ("0" on the way to "0.5") from ever taking effect.
-/// Invalid entries show red; pending (valid, not yet committed) ones orange.
+/// Invalid entries (or ones outside `range`) show red; pending (valid, not yet committed) ones orange.
 struct NumberField: View {
     let value: Binding<Double>
     var digits = 3
     var live = false
     var width: CGFloat = 70
+    var range: ClosedRange<Double>?
     @StateObject private var editing = NumberFieldText()
     @FocusState private var focused: Bool
 
-    private static func parse(_ s: String) -> Double? {
+    private func parse(_ s: String) -> Double? {
         let s = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard let v = Double(s), v >= 0, v.isFinite else { return nil }
+        guard let v = Double(s), v >= 0, v.isFinite, range?.contains(v) ?? true else { return nil }
         return v
     }
 
@@ -293,7 +317,7 @@ struct NumberField: View {
     }
 
     private func commit() {
-        if let t = editing.text, let v = Self.parse(t) { value.wrappedValue = v }
+        if let t = editing.text, let v = parse(t) { value.wrappedValue = v }
         editing.text = nil
     }
 
@@ -302,21 +326,21 @@ struct NumberField: View {
             get: { editing.text ?? format(value.wrappedValue) },
             set: { new in
                 editing.text = new
-                if live, let v = Self.parse(new) { value.wrappedValue = v }
+                if live, let v = parse(new) { value.wrappedValue = v }
             })
-        let invalid = editing.text.map { Self.parse($0) == nil } ?? false
-        let pending = !live && !invalid && editing.text.map { Self.parse($0) != value.wrappedValue } == true
+        let invalid = editing.text.map { parse($0) == nil } ?? false
+        let pending = !live && !invalid && editing.text.map { parse($0) != value.wrappedValue } == true
         TextField("", text: text)
             .textFieldStyle(.roundedBorder)
             .frame(width: width)
             .foregroundStyle(invalid ? Color.red : (pending ? Color.orange : Color.primary))
-            .help(pending ? "Press Return to apply" : "")
+            .help(pending ? "Press Return to apply" : range.map { String(format: "%g – %g", $0.lowerBound, $0.upperBound) } ?? "")
             .focused($focused)
             .onSubmit(commit)
             .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
             // Changed from elsewhere (clamped limit, ramp, deleted step): show the new value.
             .onChange(of: value.wrappedValue) { _, new in
-                if let t = editing.text, Self.parse(t) != new, live || !focused { editing.text = nil }
+                if let t = editing.text, parse(t) != new, live || !focused { editing.text = nil }
             }
     }
 }
