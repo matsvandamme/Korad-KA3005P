@@ -101,3 +101,7 @@ Requests from web browsers are refused, and POSTs must be sent as `application/j
 ## Protocol notes
 
 9600 baud 8N1, and commands have no line terminator (`VSET1:05.00`, `ISET1:0.500`, `OUT1`, `VOUT1?` and so on). Replies have a fixed length, and some firmware adds a stray byte (`0.050K`), so reads take the expected length and discard the rest. The supply drops commands that arrive too close together, so they are sent about 50 ms apart.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
