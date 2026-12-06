@@ -12,9 +12,9 @@ Everything uses the standard library only: no Xcode, no pip packages.
 
 ## Requirements
 
-- macOS 14 or later, with the Command Line Tools: `xcode-select --install`
+- macOS with the Command Line Tools: `xcode-select --install`. Tested on macOS 27; it should work on macOS 14 and later, but that hasn't been tested.
 - Python 3 for the script and the MCP server (macOS or Linux)
-- The supply connected over USB. No driver is needed; it shows up as `/dev/cu.usbmodem…` (macOS) or `/dev/ttyACM…` (Linux)
+- The supply connected over USB. No driver is needed; it usually shows up as `/dev/cu.usbmodem…` (macOS) or `/dev/ttyACM…` (Linux)
 
 ## The app
 
