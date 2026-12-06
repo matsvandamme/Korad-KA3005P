@@ -153,6 +153,21 @@ final class KA3005P {
                 status: try query("STATUS?", length: 1)[0])
     }
 
+    /// A reading with a voltage step sent before each of its three queries, so a ramp keeps
+    /// stepping evenly (~95 ms apart) instead of pausing while it's read. `volts` gives each step.
+    func measure(stepping volts: () -> Double) throws -> Reading {
+        var v = volts()
+        try setVoltage(v)
+        let vout = try number("VOUT1?")
+        v = volts()
+        try setVoltage(v)
+        let iout = try number("IOUT1?")
+        v = volts()
+        try setVoltage(v)
+        let status = try query("STATUS?", length: 1)[0]
+        return Reading(vset: v, vout: vout, iout: iout, status: status)
+    }
+
     func readAll() throws -> Reading {
         var r = try measure()
         (r.vset, r.iset) = try setpoints()

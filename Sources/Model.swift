@@ -438,22 +438,17 @@ final class PSUModel: ObservableObject {
         }, done: done)
     }
 
-    /// One slice of a ramp (~0.15 s of voltage steps, ~60 ms apart), then a reading.
+    /// One slice of a ramp: a reading with a voltage step before each query. Slices follow
+    /// each other directly, not on the timer, so the steps stay evenly spaced; commands
+    /// such as Output Off queue between two slices (≤ 0.3 s).
     private func rampStep(_ r: Ramp) {
         run({ dev in
-            let until = Date().addingTimeInterval(0.15)
-            var v = r.volts(at: Date())
-            repeat {
-                try dev.setVoltage(v)
-                v = r.volts(at: Date())
-            } while Date() < until && Date() < r.end
-            var reading = try dev.measure()
-            reading.vset = v
-            return reading
+            try dev.measure { r.volts(at: Date()) }
         }, done: { err in
-            self.pollInFlight = false
             // The ramp may have been retargeted (same id) or cancelled meanwhile.
-            guard err == nil, let cur = self.ramp, cur.id == r.id, Date() >= cur.end else { return }
+            guard err == nil, let cur = self.ramp, cur.id == r.id else { self.pollInFlight = false; return }
+            if Date() < cur.end { self.rampStep(cur); return }
+            self.pollInFlight = false
             self.ramp = nil
             if cur.up {
                 self.run { dev in
