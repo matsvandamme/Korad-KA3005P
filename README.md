@@ -12,7 +12,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
 
 ## Requirements
 
-- macOS 14 or later. Tested on macOS 27.
+- macOS 14 or later. Tested on macOS 27 only; earlier versions should work but haven't been tried.
 - Python 3 for the script and the MCP server (macOS or Linux)
 - The supply connected over USB. No driver is needed; it usually shows up as `/dev/cu.usbmodem…` (macOS) or `/dev/ttyACM…` (Linux)
 

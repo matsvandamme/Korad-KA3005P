@@ -135,6 +135,7 @@ extension PSUModel {
 
     /// Ends the charge: phase first (so the output-off isn't reported as unexpected), then OUT0.
     private func finishCharge(_ phase: ChargePhase, _ note: String, done: Done? = nil) {
+        guard chargeActive else { done?(nil); return }  // already ended (e.g. USB link lost)
         chargePhase = phase
         chargeNote = note
         post(phase == .done ? "Charge complete" : "Charge stopped",

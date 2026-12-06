@@ -151,6 +151,9 @@ final class PSUModel: ObservableObject {
     private var lastSample: Date?
     private var overSince: Date?
     var expectingOff = false  // set before any OUT0 this app sends, so it isn't reported as unexpected
+    private var onStreak = 0
+    private var offStreak = 0
+    private var confirmedOn = false
     private var lastCCNotice = Date.distantPast
     private var logHandle: FileHandle?
     private var logStart = Date()
@@ -459,21 +462,28 @@ final class PSUModel: ObservableObject {
             outputOnSince = now
             overSince = nil
         }
-        if wasOn, !outputOn {
-            outputOnSince = nil
+        if wasOn, !outputOn { outputOnSince = nil }
+
+        // STATUS is one raw byte with nothing to validate it against, so a single odd
+        // reading mustn't end a charge or sequence: an on/off change this app didn't
+        // ask for has to show on two readings in a row before it counts.
+        onStreak = outputOn ? onStreak + 1 : 0
+        offStreak = outputOn ? 0 : offStreak + 1
+        if !confirmedOn, onStreak >= 2 { confirmedOn = true }
+        if confirmedOn, !outputOn, expectingOff || offStreak >= 2 {
+            confirmedOn = false
             if chargeActive, !chargeCommandPending {
                 // A cut-off, OVP/OCP or the front panel ended the charge (the charger's own
                 // stop sets the phase before switching off, so it never gets here).
                 chargePhase = .stopped
                 chargeNote = lastTrip.map { "Cut-off: \($0)" } ?? "The output was switched off"
                 post("Charge stopped", chargeNote!)
-            }
-            if !expectingOff {
+            } else if !expectingOff {
                 post("Output switched off", "The supply turned its output off (OVP/OCP trip or front panel).")
                 stopSequence(turnOff: false)
             }
         }
-        if !outputOn { expectingOff = false }
+        if !outputOn, !confirmedOn { expectingOff = false }
         if wasOn, outputOn, wasCV, !cv, now.timeIntervalSince(lastCCNotice) > 30 {
             lastCCNotice = now
             post("Current limit reached", String(format: "Now in CC mode at %.3f A, %.2f V.", iout, vout))

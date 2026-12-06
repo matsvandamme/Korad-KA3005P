@@ -218,12 +218,15 @@ def energized(psu, status, body):
         raise RuntimeError("a sequence or charge is running")
     v0, a0 = status["set_volts"], status["set_amps"]
     try:
-        return body()
+        result = body()
     finally:
-        try:
-            psu.output(False)
-        finally:
-            psu.call("POST", "/set", {"amps": a0, "volts": v0})
+        psu.output(False)
+    # Restoring can be refused (e.g. old setpoints above a soft limit); don't lose the result over it.
+    try:
+        psu.call("POST", "/set", {"amps": a0, "volts": v0})
+    except RuntimeError as e:
+        result["restore_warning"] = f"couldn't restore the setpoints {v0} V / {a0} A: {e}"
+    return result
 
 
 def statistics(psu, seconds):
