@@ -228,6 +228,68 @@ struct SetpointRow: View {
     }
 }
 
+/// The text being typed into a NumberField; nil while not editing (shows the bound value).
+final class NumberFieldText: ObservableObject {
+    @Published var text: String?
+}
+
+/// Text field for a non-negative Double that owns its text while you type.
+///
+/// TextField(value:format:) can't be used here: the window re-renders several times a
+/// second with new readings, and each re-render resets an unparseable entry (e.g. an
+/// emptied field) back to the bound value, so a value could never be replaced.
+///
+/// `live`: the value follows every valid keystroke (sequence steps, so Run uses what's
+/// on screen). Otherwise it's committed on Return or when the field loses focus, which
+/// keeps a half-typed safety limit ("0" on the way to "0.5") from ever taking effect.
+/// Invalid entries show red; pending (valid, not yet committed) ones orange.
+struct NumberField: View {
+    let value: Binding<Double>
+    var digits = 3
+    var live = false
+    var width: CGFloat = 70
+    @StateObject private var editing = NumberFieldText()
+    @FocusState private var focused: Bool
+
+    private static func parse(_ s: String) -> Double? {
+        let s = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let v = Double(s), v >= 0, v.isFinite else { return nil }
+        return v
+    }
+
+    private func format(_ v: Double) -> String {
+        v.formatted(.number.precision(.fractionLength(0...digits)).grouping(.never))
+    }
+
+    private func commit() {
+        if let t = editing.text, let v = Self.parse(t) { value.wrappedValue = v }
+        editing.text = nil
+    }
+
+    var body: some View {
+        let text = Binding<String>(
+            get: { editing.text ?? format(value.wrappedValue) },
+            set: { new in
+                editing.text = new
+                if live, let v = Self.parse(new) { value.wrappedValue = v }
+            })
+        let invalid = editing.text.map { Self.parse($0) == nil } ?? false
+        let pending = !live && !invalid && editing.text.map { Self.parse($0) != value.wrappedValue } == true
+        TextField("", text: text)
+            .textFieldStyle(.roundedBorder)
+            .frame(width: width)
+            .foregroundStyle(invalid ? Color.red : (pending ? Color.orange : Color.primary))
+            .help(pending ? "Press Return to apply" : "")
+            .focused($focused)
+            .onSubmit(commit)
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            // Changed from elsewhere (clamped limit, ramp, deleted step): show the new value.
+            .onChange(of: value.wrappedValue) { _, new in
+                if let t = editing.text, Self.parse(t) != new, live || !focused { editing.text = nil }
+            }
+    }
+}
+
 struct ProtectionButton: View {
     let name: String
     let state: Bool?
@@ -410,9 +472,9 @@ struct SequenceTab: View {
                             Text(m.seqIndex == idx ? "▶ \(idx + 1)" : "\(idx + 1)")
                                 .monospacedDigit()
                                 .foregroundStyle(m.seqIndex == idx ? Color.accentColor : Color.secondary)
-                            TextField("", value: $step.volts, format: .number.precision(.fractionLength(0...2))).frame(width: 70)
-                            TextField("", value: $step.amps, format: .number.precision(.fractionLength(0...3))).frame(width: 70)
-                            TextField("", value: $step.seconds, format: .number).frame(width: 70)
+                            NumberField(value: $step.volts, digits: 2, live: true)
+                            NumberField(value: $step.amps, digits: 3, live: true)
+                            NumberField(value: $step.seconds, digits: 2, live: true)
                             Toggle("", isOn: $step.output).labelsHidden()
                             Button { m.steps.removeAll { $0.id == step.id } } label: { Image(systemName: "trash") }
                                 .buttonStyle(.borderless)
@@ -454,7 +516,7 @@ struct SequenceTab: View {
     private func field(_ label: String, _ value: Binding<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Caption(label)
-            TextField("", value: value, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+            NumberField(value: value, live: true)
         }
     }
 }
@@ -510,7 +572,7 @@ struct SafetyTab: View {
 
     private func unitField(_ value: Binding<Double>, _ unit: String) -> some View {
         HStack(spacing: 4) {
-            TextField("", value: value, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+            NumberField(value: value)
             Text(unit).foregroundStyle(.secondary)
         }
     }
