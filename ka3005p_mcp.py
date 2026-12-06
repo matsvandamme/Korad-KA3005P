@@ -23,7 +23,7 @@ from ka3005p import DEFAULT_PORT, KA3005P, AppClient, app_status  # noqa: E402
 # A plain SIGTERM would skip the finally blocks that switch the output off.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit("terminated"))
 
-SERVER_INFO = {"name": "ka3005p", "version": "1.2.0"}
+SERVER_INFO = {"name": "ka3005p", "version": "1.2.1"}
 INSTRUCTIONS = (
     "Controls a Korad KA3005P bench power supply (0-30 V, 0-5 A, one channel). "
     "Call get_status before changing anything. Set the current limit before raising the voltage, "
