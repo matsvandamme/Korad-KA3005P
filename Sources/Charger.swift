@@ -56,6 +56,13 @@ enum Chemistry: String, CaseIterable, Codable, Identifiable {
     /// Storage level per cell. Li-ion/LiPo only: LiFePO4's voltage is too flat around
     /// half charge to find it by voltage.
     var storageVolts: Double? { self == .liIon ? 3.80 : nil }
+
+    /// Charge rates offered when sizing from capacity, in C; the middle one is the default.
+    var rates: [Double] { self == .leadAcid ? [0.1, 0.2, 0.3] : [0.2, 0.5, 1.0] }
+    /// End current as a fraction of C (lithium C/20; lead-acid ends absorption around C/33).
+    var endFraction: Double { self == .leadAcid ? 0.03 : 0.05 }
+    /// Time limit beyond the constant-current time (1/rate hours) for the constant-voltage tail.
+    var tailHours: Double { self == .leadAcid ? 3 : 1 }
 }
 
 struct ChargeSettings: Codable, Equatable {
@@ -67,6 +74,22 @@ struct ChargeSettings: Codable, Equatable {
     var float = false
     /// Charge to storage level instead of full.
     var storage = false
+    /// Capacity in mAh (0 = not given) and charge rate in C, for sizing the currents.
+    var capacityMah = 0.0
+    var rate = 0.5
+
+    /// Current, end current and time limit from the capacity: rate × C, the chemistry's end
+    /// fraction (never below what the supply can read) and 1/rate h plus a CV tail.
+    /// `maxAmps` caps the current at the soft limit.
+    func sized(maxAmps: Double) -> ChargeSettings {
+        guard capacityMah > 0 else { return self }
+        var s = self
+        let c = capacityMah / 1000
+        s.amps = min((c * rate * 1000).rounded() / 1000, maxAmps)
+        s.endAmps = max((c * chemistry.endFraction * 1000).rounded() / 1000, PSUModel.chargeEndFloor)
+        s.maxHours = ((1 / rate + chemistry.tailHours) * 2).rounded(.up) / 2  // up to the half hour
+        return s
+    }
 
     var perCellVolts: Double {
         storage ? chemistry.storageVolts ?? chemistry.chargeVolts : chemistry.chargeVolts
@@ -87,6 +110,8 @@ extension ChargeSettings {
         maxHours = try c.decodeIfPresent(Double.self, forKey: .maxHours) ?? d.maxHours
         float = try c.decodeIfPresent(Bool.self, forKey: .float) ?? d.float
         storage = try c.decodeIfPresent(Bool.self, forKey: .storage) ?? d.storage
+        capacityMah = try c.decodeIfPresent(Double.self, forKey: .capacityMah) ?? d.capacityMah
+        rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? d.rate
     }
 }
 

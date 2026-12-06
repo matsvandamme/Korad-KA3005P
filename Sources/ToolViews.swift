@@ -28,6 +28,18 @@ struct ChargerTab: View {
                 LabeledContent("Charge voltage") {
                     Text(String(format: "%.2f V (%.2f V per cell)", s.volts, s.perCellVolts)).monospacedDigit()
                 }
+                LabeledContent("Capacity") { unitField($m.charge.capacityMah, "mAh") }
+                if s.capacityMah > 0 {
+                    Picker("Charge rate", selection: $m.charge.rate) {
+                        ForEach(s.chemistry.rates, id: \.self) { r in
+                            Text(String(format: "%g C (%.0f mA)", r, s.capacityMah * r)).tag(r)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if let note = sizingNote(s) {
+                        Text(note).font(.caption).foregroundStyle(.orange)
+                    }
+                }
                 LabeledContent("Charge current") { unitField($m.charge.amps, "A") }
                 LabeledContent("End when current falls below") { unitField($m.charge.endAmps, "A") }
                 LabeledContent("Time limit") { unitField($m.charge.maxHours, "h") }
@@ -37,10 +49,18 @@ struct ChargerTab: View {
             } header: {
                 Text("Battery")
             } footer: {
-                Text("Typical: charge at 0.5 C and end at 0.05–0.1 C, where C is the capacity in Ah (a 2000 mAh cell: 1 A, ending at 0.1–0.2 A). Check the cell's datasheet. Lithium cells below the over-discharge limit (2.5 V per cell, LiFePO4 2.0 V) are refused. Storage charge only charges up: the supply can't discharge a cell that's above storage level. NiMH and NiCd aren't supported: they need a different end-of-charge method.")
+                Text("Enter the capacity and the currents and time limit are filled in: lithium at the chosen rate, ending at C/20; lead-acid ending at C/33 (C is the capacity in Ah). You can still adjust them, and the cell's datasheet has the final say. Lithium cells below the over-discharge limit (2.5 V per cell, LiFePO4 2.0 V) are refused. Storage charge only charges up: the supply can't discharge a cell that's above storage level. NiMH and NiCd aren't supported: they need a different end-of-charge method.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(m.chargeActive)
+            // Size from capacity whenever it, the rate or the chemistry changes; manual edits
+            // to the currents afterwards stand until one of those changes again.
+            .onChange(of: m.charge.chemistry) { _, chem in
+                if !chem.rates.contains(m.charge.rate) { m.charge.rate = chem.rates[1] }
+                resize()
+            }
+            .onChange(of: m.charge.capacityMah) { _, _ in resize() }
+            .onChange(of: m.charge.rate) { _, _ in resize() }
 
             Section("Charge") {
                 HStack {
@@ -88,6 +108,27 @@ struct ChargerTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func resize() {
+        guard !m.chargeActive, m.charge.capacityMah > 0 else { return }
+        let sized = m.charge.sized(maxAmps: m.limits.maxAmps)
+        if sized != m.charge { m.charge = sized }
+    }
+
+    /// Why the capacity-based values don't quite fit this supply, if they don't.
+    private func sizingNote(_ s: ChargeSettings) -> String? {
+        let c = s.capacityMah / 1000
+        if c * s.rate > m.limits.maxAmps {
+            return String(format: "%.2f A would exceed the %.3f A soft limit, so the current is capped.", c * s.rate, m.limits.maxAmps)
+        }
+        if c * s.chemistry.endFraction < PSUModel.chargeEndFloor {
+            if s.endAmps >= s.amps {
+                return "This cell is too small to charge with this supply: its end current would be below the 30 mA the supply can read reliably."
+            }
+            return "The end current is raised to 30 mA, the lowest the supply can read reliably, so the cell stops a little short of full."
+        }
+        return nil
     }
 
     private var phaseColor: Color {
