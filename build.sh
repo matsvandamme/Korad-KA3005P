@@ -1,10 +1,25 @@
 #!/bin/sh
-# Builds KA3005P.app next to this script. Needs only the Xcode Command Line Tools
-# (xcode-select --install); no Xcode, no packages.
+# Builds KA3005P.app into build/ and installs it in /Applications.
+# Needs only the Xcode Command Line Tools (xcode-select --install); no Xcode, no packages.
+#
+#   ./build.sh               build, install, relaunch if it was running
+#   ./build.sh --no-install  build only (build/KA3005P.app)
+#   ./build.sh --force       install even while the supply's output is on
 set -e
 cd "$(dirname "$0")"
 
-APP=KA3005P.app
+INSTALL=1
+FORCE=0
+for arg in "$@"; do
+    case "$arg" in
+        --no-install) INSTALL=0 ;;
+        --force) FORCE=1 ;;
+        *) echo "usage: $0 [--no-install] [--force]" >&2; exit 2 ;;
+    esac
+done
+
+APP=build/KA3005P.app
+DEST=/Applications/KA3005P.app
 mkdir -p build
 
 # Icon: render once, then reuse.
@@ -41,3 +56,29 @@ EOF
 
 codesign --force -s - "$APP"
 echo "Built $APP"
+
+[ "$INSTALL" = 1 ] || exit 0
+
+RUNNING=0
+if pgrep -xq KA3005P; then
+    RUNNING=1
+    # Quitting the app leaves the supply's output as it is, but its soft limits and
+    # cut-offs stop watching it until the new app is up. Don't do that unannounced.
+    STATUS=$(curl -s --max-time 2 "http://127.0.0.1:${KA3005P_API_PORT:-53005}/status" || true)
+    if [ "$FORCE" = 0 ] && printf '%s' "$STATUS" | grep -q '"output" *: *true'; then
+        echo "Not installed: KA3005P is running and the supply's output is ON." >&2
+        echo "Turn the output off and run ./build.sh again, or use --force." >&2
+        exit 1
+    fi
+    osascript -e 'quit app "KA3005P"'
+    while pgrep -xq KA3005P; do sleep 0.2; done
+fi
+
+rm -rf "$DEST"
+ditto "$APP" "$DEST"
+echo "Installed $DEST"
+
+if [ "$RUNNING" = 1 ]; then
+    open "$DEST"
+    echo "Relaunched"
+fi

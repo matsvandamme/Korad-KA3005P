@@ -22,10 +22,12 @@ Everything uses the standard library only: no Xcode, no pip packages.
 git clone https://github.com/matsvandamme/Korad-KA3005P.git
 cd Korad-KA3005P
 ./build.sh
-open KA3005P.app
+open /Applications/KA3005P.app
 ```
 
-Drag `KA3005P.app` to `/Applications` if you want to keep it. It connects automatically when it finds the supply; if not, pick the port at the top right and click **Connect**.
+`build.sh` builds the app into `build/` and installs it in `/Applications`. If the app is already running it quits it and relaunches the new version, but it refuses while the supply's output is on, because the app's limits and cut-offs would stop watching the output during the swap. Use `--force` to override that, or `--no-install` to only build.
+
+The app connects automatically when it finds the supply; if not, pick the port at the top right and click **Connect**.
 
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works.
 - **− / +** step the voltage or current by the selected step size (0.01/0.1/1 V, 0.001/0.01/0.1 A); hold to repeat. **Max** jumps to the soft limit; for voltage only while the output is off.
