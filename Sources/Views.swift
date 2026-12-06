@@ -12,6 +12,8 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var m: PSUModel
+    @ObservedObject var ui: UIState
+    @ObservedObject var settings: AppSettings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,18 +26,31 @@ struct ContentView: View {
                     .frame(width: 370)
                     .background(Brand.canvas)
                 Divider()
-                TabView {
-                    ChartTab(m: m).padding(12).tabItem { Text("Chart") }
-                    SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }
-                    ChargerTab(m: m).tabItem { Text("Charger") }
-                    MemoryTab(m: m).padding(12).tabItem { Text("Memories") }
-                    SafetyTab(m: m).tabItem { Text("Safety") }
-                    LogTab(m: m).padding(12).tabItem { Text("Log & API") }
+                TabView(selection: $ui.tab) {
+                    ChartTab(m: m, ui: ui).padding(12).tabItem { Text("Chart") }.tag(MainTab.chart)
+                    SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }.tag(MainTab.sequence)
+                    ChargerTab(m: m).tabItem { Text("Charger") }.tag(MainTab.charger)
+                    MemoryTab(m: m).padding(12).tabItem { Text("Memories") }.tag(MainTab.memories)
+                    SafetyTab(m: m).tabItem { Text("Safety") }.tag(MainTab.safety)
+                    LogTab(m: m).padding(12).tabItem { Text("Log & API") }.tag(MainTab.log)
                 }
                 .padding(10)
+                .tourSpot(.tabs)
             }
         }
         .frame(minWidth: 980, minHeight: 660)
+        .overlayPreferenceValue(TourAnchors.self) { anchors in
+            TourOverlay(m: m, ui: ui, anchors: anchors)
+        }
+        .animation(.easeInOut(duration: 0.2), value: ui.tourStep)
+        .onAppear {
+            // KA3005P_TOUR_STEP=n opens the tour at step n (screenshots, testing).
+            if let n = ProcessInfo.processInfo.environment["KA3005P_TOUR_STEP"].flatMap(Int.init) {
+                ui.go(n)
+            } else if !settings.welcomeShown, ui.tourStep == nil {
+                ui.startTour()
+            }
+        }
         .tint(Brand.blue)
     }
 }
@@ -48,6 +63,7 @@ struct ConnectionBar: View {
             VMATLockup(height: 20)
             Text("KA3005P").font(.headline).foregroundStyle(.secondary)
             Divider().frame(height: 18).padding(.horizontal, 4)
+            HStack(spacing: 10) {
             Circle()
                 .fill(m.connected ? Color.green : (m.connecting ? Color.orange : Color.secondary))
                 .frame(width: 9, height: 9)
@@ -56,8 +72,10 @@ struct ConnectionBar: View {
             if !m.connected, let e = m.error {
                 Text(e).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
+            }
+            .tourSpot(.connection)
             Spacer()
-            AppearancePicker(m: m)
+            AppearancePicker(m: m).tourSpot(.appearance)
             Picker("Port", selection: $m.selectedPort) {
                 ForEach(m.ports, id: \.self) { p in
                     let port = p.replacingOccurrences(of: "/dev/cu.", with: "")
@@ -99,6 +117,7 @@ struct ControlPanel: View {
                 .foregroundStyle(.secondary)
             }
             .opacity(m.connected ? 1 : 0.4)
+            .tourSpot(.meters)
 
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                 // Max voltage is blocked while the output is on: one click would put the full
@@ -116,6 +135,7 @@ struct ControlPanel: View {
                             focus: $focus, field: .amps) { m.apply(amps: $0) }
             }
             .disabled(m.chargeActive)
+            .tourSpot(.setpoints)
             .onChange(of: m.focusRequest) { _, request in
                 guard let request else { return }
                 focus = request
@@ -151,11 +171,13 @@ struct ControlPanel: View {
                     }
                 }
             }
+            .tourSpot(.quick)
 
             HStack(spacing: 8) {
                 ProtectionButton(name: "OVP", state: m.ovp) { m.setProtection(ovp: $0) }
                 ProtectionButton(name: "OCP", state: m.ocp) { m.setProtection(ocp: $0) }
             }
+            .tourSpot(.protection)
 
             HStack(spacing: 6) {
                 Toggle("Soft start", isOn: $m.softStart)
@@ -172,8 +194,9 @@ struct ControlPanel: View {
                     .disabled(!m.softEnd)
                 Text("s").foregroundStyle(.secondary)
             }
+            .tourSpot(.soft)
 
-            OutputButton(m: m)
+            OutputButton(m: m).tourSpot(.output)
             if let r = m.ramp {
                 Caption(r.up
                     ? String(format: "Soft start: ramping up to %.2f V. Press Output to switch off now.", r.to)
@@ -310,6 +333,9 @@ struct NumberField: View {
     var width: CGFloat = 70
     var range: ClosedRange<Double>?
     var submit: (() -> Void)?
+    /// False: only Return applies; clicking away discards the typed value (the menu bar panel,
+    /// where a setpoint shouldn't change just because the panel closed).
+    var commitOnBlur = true
     @StateObject private var editing = NumberFieldText()
     @FocusState private var focused: Bool
 
@@ -347,7 +373,10 @@ struct NumberField: View {
                 commit()
                 submit?()
             }
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            .onChange(of: focused) { _, isFocused in
+                guard !isFocused else { return }
+                if commitOnBlur { commit() } else { editing.text = nil }
+            }
             // Changed from elsewhere (clamped limit, ramp, deleted step): show the new value.
             .onChange(of: value.wrappedValue) { _, new in
                 if let t = editing.text, parse(t) != new, live || !focused { editing.text = nil }
@@ -414,19 +443,19 @@ enum ChartWindow: String, CaseIterable, Identifiable {
 }
 
 final class ChartPrefs: ObservableObject {
-    @Published var window = ChartWindow.m5
     @Published var showPower = true
 }
 
 struct ChartTab: View {
     @ObservedObject var m: PSUModel
+    @ObservedObject var ui: UIState  // holds the time range, which the tour watches
     @StateObject private var prefs = ChartPrefs()
 
     var body: some View {
-        let data = m.chartData(window: prefs.window.seconds)
+        let data = m.chartData(window: ui.chartWindow.seconds)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Picker("Window", selection: $prefs.window) {
+                Picker("Window", selection: $ui.chartWindow) {
                     ForEach(ChartWindow.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -615,8 +644,8 @@ struct SafetyTab: View {
                 cutoff("Over-current", l.tripOn) {
                     Text("≥"); unitField(l.tripAmps, "A"); Text("for"); unitField(l.tripSeconds, "s")
                 }
-                cutoff("Charge", l.ahOn) { Text("≥"); unitField(l.ahLimit, "Ah") }
-                cutoff("Energy", l.whOn) { Text("≥"); unitField(l.whLimit, "Wh") }
+                cutoff("Charge", l.ahOn) { Text("≥"); unitField(l.ahLimit, "Ah", digits: 4) }
+                cutoff("Energy", l.whOn) { Text("≥"); unitField(l.whLimit, "Wh", digits: 4) }
             } header: {
                 Text("Automatic cut-offs")
             } footer: {
@@ -662,9 +691,9 @@ struct SafetyTab: View {
         m.limitsDraft = nil
     }
 
-    private func unitField(_ value: Binding<Double>, _ unit: String) -> some View {
+    private func unitField(_ value: Binding<Double>, _ unit: String, digits: Int = 3) -> some View {
         HStack(spacing: 4) {
-            NumberField(value: value, live: true, submit: apply)
+            NumberField(value: value, digits: digits, live: true, width: digits > 3 ? 84 : 70, submit: apply)
             Text(unit).foregroundStyle(.secondary)
         }
     }
@@ -736,62 +765,5 @@ struct LogTab: View {
             }
             Spacer()
         }
-    }
-}
-
-// MARK: - Menu bar
-
-struct MenuLabel: View {
-    @ObservedObject var m: PSUModel
-
-    var body: some View {
-        if m.outputOn {
-            Text(String(format: "%.2f V  %.3f A", m.vout, m.iout)).monospacedDigit()
-        } else {
-            Image(systemName: m.connected ? "bolt" : "bolt.slash")
-        }
-    }
-}
-
-struct MenuPanel: View {
-    @ObservedObject var m: PSUModel
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
-                Text(m.idn ?? "Not connected").font(.caption).foregroundStyle(.secondary)
-            }
-            HStack(alignment: .firstTextBaseline) {
-                Text(String(format: "%05.2f V", m.vout))
-                Spacer()
-                Text(String(format: "%5.3f A", m.iout))
-            }
-            .font(.system(size: 22, weight: .medium, design: .monospaced))
-            HStack {
-                Text(String(format: "%.2f W", m.power))
-                Spacer()
-                Text(String(format: "set %.2f V / %.3f A", m.vset, m.iset))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            OutputButton(m: m)
-            if let trip = m.lastTrip {
-                Text(trip).font(.caption).foregroundStyle(.red)
-            }
-            Divider()
-            HStack {
-                Button("Open KA3005P") {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
-            }
-        }
-        .padding(14)
-        .frame(width: 280)
-        .tint(Brand.blue)
     }
 }

@@ -4,6 +4,9 @@ import UserNotifications
 /// One model and API server for the whole app (main window, menu bar, HTTP API).
 enum Shared {
     static let model = PSUModel()
+    static let settings = AppSettings()
+    static let ui = UIState()
+    static let updater = Updater()
     static let api: APIServer = {
         let api = APIServer(model: model)
         api.start()
@@ -15,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         Shared.model.appearance.apply()  // didSet doesn't run for the value set in init
+        Shared.settings.applyAll()
+        Shared.updater.checkOnLaunch()
         _ = Shared.api
     }
 
@@ -66,6 +71,23 @@ struct SupplyMenu: View {
     }
 }
 
+/// Help menu: the manual and the tour.
+struct HelpMenu: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("KA3005P Manual") { openWindow(id: "manual") }
+            .keyboardShortcut("?", modifiers: .command)
+        Button("Take the Tour") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            Shared.ui.startTour()
+        }
+        Divider()
+        Button("KA3005P on GitHub") { NSWorkspace.shared.open(URL(string: "https://github.com/\(Updater.repo)")!) }
+    }
+}
+
 /// View › Appearance: Automatic / Light / Dark.
 struct AppearanceMenu: View {
     @ObservedObject var m: PSUModel
@@ -81,21 +103,38 @@ struct AppearanceMenu: View {
 @main
 struct KA3005PApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @ObservedObject private var settings = Shared.settings
 
     var body: some Scene {
         Window("KA3005P", id: "main") {
-            ContentView(m: Shared.model)
+            ContentView(m: Shared.model, ui: Shared.ui, settings: Shared.settings)
         }
         .defaultSize(width: 1040, height: 700)
         .commands {
             CommandMenu("Supply") { SupplyMenu(m: Shared.model) }
             CommandGroup(before: .toolbar) { AppearanceMenu(m: Shared.model) }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Shared.updater.check(userInitiated: true) }
+            }
+            CommandGroup(replacing: .help) { HelpMenu() }
         }
 
-        MenuBarExtra {
+        Window("KA3005P Manual", id: "manual") {
+            ManualView()
+        }
+        .defaultSize(width: 820, height: 560)
+
+        Settings {
+            SettingsView(m: Shared.model, s: Shared.settings, updater: Shared.updater)
+        }
+
+        // MenuBarExtra writes isInserted back even when it hasn't changed, and every write to a
+        // @Published property re-runs this body, which loops forever: only pass real changes on.
+        MenuBarExtra(isInserted: Binding(get: { settings.showMenuBarItem },
+                                         set: { if $0 != settings.showMenuBarItem { settings.showMenuBarItem = $0 } })) {
             MenuPanel(m: Shared.model)
         } label: {
-            MenuLabel(m: Shared.model)
+            MenuLabel(m: Shared.model, s: Shared.settings)
         }
         .menuBarExtraStyle(.window)
     }

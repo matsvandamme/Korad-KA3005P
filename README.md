@@ -35,7 +35,9 @@
 | **Automation** | Step sequences with a ramp generator, CSV logging, live V/I/P charts |
 | **Battery charging** | CC/CV for Li-ion/LiPo, LiFePO4 and lead-acid, sized from the capacity |
 | **Safety** | Soft limits that nothing can exceed, and cut-offs on time, over-current, Ah and Wh |
-| **Integrations** | Python CLI and library, MCP server, local HTTP API, menu bar readout, notifications |
+| **Menu bar** | Live readout with a ⚠︎ while current-limiting, charge and sequence progress, and a panel with a mini chart, setpoints, quick buttons and memories |
+| **Integrations** | Python CLI and library, MCP server, local HTTP API, notifications, a global Output Off shortcut |
+| **Help and updates** | A guided tour on first launch, a built-in manual, and in-app updates from GitHub releases |
 | **Look** | Light, dark or automatic (follows macOS) |
 
 Everything uses the standard library only: no Xcode, no pip packages.
@@ -48,6 +50,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
    xattr -d com.apple.quarantine /Applications/KA3005P.app
    ```
 3. **Plug in the supply.** No driver is needed. The app finds it and connects; if not, pick the port at the top right and click **Connect**.
+4. **Take the tour.** On first launch a short guided tour highlights each part of the app and lets you try it. Skip it if you like; it's in **Help › Take the Tour**, next to the full manual (**Help › KA3005P Manual**, ⌘?).
 
 **Requirements:** macOS 14 or later (tested on macOS 27 only; earlier versions should work but haven't been tried). Python 3 for the CLI and the MCP server, on macOS or Linux.
 
@@ -60,7 +63,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
 - **Memories**: click M1–M5 to recall (output off), right-click to save.
 - **OVP, OCP and the beeper** (Supply › Turn Beeper On/Off): the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: OVP off, OCP off, beeper on). A change made on the front panel is overwritten when the app connects.
 - **Soft start** ramps the voltage up from 0 when the output switches on, to limit the inrush into capacitors. **Soft end** ramps it down to 0 before switching off, then puts the setpoint back. Readings and cut-offs keep running during a ramp. Pressing Output again switches off at once, and so do ⌘. and the cut-offs. Neither works with OVP, which would trip during the ramp: soft start is refused and soft end is skipped.
-- Closing the window keeps the app running in the menu bar, with a live readout. Use **Quit** in the menu bar panel to stop it.
+- Closing the window keeps the app running in the menu bar. Use **Quit** in the menu bar panel to stop it.
 
 ### Tabs
 
@@ -84,16 +87,28 @@ Everything uses the standard library only: no Xcode, no pip packages.
 
 Read the checklist in the tab before your first charge.
 
+### Menu bar and settings
+
+The menu bar shows the voltage and current while the output is on (or watts, volts or just an icon), **⚠︎** while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence. Click it for a panel with the readings, a one-minute chart, setpoints (applied on Return), quick voltage and current buttons, memories, the running charge or sequence with a Stop button, and the Output button.
+
+**Settings** (⌘,) chooses what the menu bar shows, can hide the menu bar item or the Dock icon (not both), starts the app at login, and turns the global Output Off shortcut and the update check on or off.
+
 ### Keyboard and appearance
 
 | Shortcut | Action |
 |---|---|
 | ⌘. | Output off (at once, skipping soft end) |
+| ⌃⌥⌘. | Output off from any app (Settings › Startup and shortcuts) |
 | ⌘⇧O | Output on/off |
 | ⌘E / ⌘⇧E | Edit voltage / current |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
+| ⌘, / ⌘? | Settings / manual |
 
 Choose **Automatic**, **Light** or **Dark** with the buttons at the top of the window or under **View › Appearance**. Automatic follows macOS.
+
+### Updates
+
+Once a day the app asks GitHub (`api.github.com`) whether a newer release exists; that is its only connection outside your Mac, and you can turn it off in Settings or check by hand with **KA3005P › Check for Updates…**. When there is one, it asks before installing. It downloads only from this repository's releases, checks that the app inside has the right bundle ID and version, and never installs while the output is on. The app isn't signed by Apple, so that bundle ID and version check is all it can verify.
 
 ## Command line and Python
 

@@ -1,0 +1,192 @@
+// The menu bar item and its panel.
+
+import Charts
+import SwiftUI
+
+struct MenuLabel: View {
+    @ObservedObject var m: PSUModel
+    @ObservedObject var s: AppSettings
+
+    var body: some View {
+        // Menu bar items are drawn monochrome, so the warning is a glyph, not a colour.
+        let warn = (m.outputOn && !m.cv) || m.lastTrip != nil
+        let prefix = warn ? Text(Image(systemName: "exclamationmark.triangle.fill")) + Text(" ") : Text("")
+        if let text = labelText {
+            (prefix + Text(text)).monospacedDigit()
+        } else {
+            prefix + Text(Image(systemName: m.outputOn ? "bolt.fill" : (m.connected ? "bolt" : "bolt.slash")))
+        }
+    }
+
+    private var labelText: String? {
+        if m.chargeActive {
+            let phase: String
+            switch m.chargePhase {
+            case .precharge: phase = "Pre-charge"
+            case .cc: phase = "CC"
+            case .cv: phase = "CV"
+            case .float: phase = "Float"
+            default: phase = ""
+            }
+            return String(format: "%@ %.0f mAh", phase, m.ah * 1000)
+        }
+        if m.seqRunning, let i = m.seqIndex { return "Step \(i + 1)/\(m.steps.count)" }
+        guard m.outputOn else { return nil }
+        switch s.menuLabel {
+        case .voltsAmps: return String(format: "%.2f V  %.3f A", m.vout, m.iout)
+        case .watts: return String(format: "%.2f W", m.power)
+        case .volts: return String(format: "%.2f V", m.vout)
+        case .icon: return nil
+        }
+    }
+}
+
+struct MenuPanel: View {
+    @ObservedObject var m: PSUModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
+                Text(m.idn ?? "Not connected").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if m.outputOn { ModeBadge(m: m) }
+            }
+
+            HStack(alignment: .firstTextBaseline) {
+                Text(String(format: "%05.2f V", m.vout))
+                Spacer()
+                Text(String(format: "%5.3f A", m.iout))
+            }
+            .font(.system(size: 24, weight: .medium, design: .monospaced))
+            .foregroundStyle(Brand.ink)
+
+            let recent = m.chartData(window: 60, points: 120)
+            VStack(spacing: 4) {
+                Sparkline(data: recent, value: \.v, color: Brand.blue)
+                Sparkline(data: recent, value: \.i, color: Brand.current)
+            }
+            .frame(height: 64)
+            .help("Last minute: voltage (blue) and current (red)")
+
+            HStack {
+                Text(String(format: "%.2f W", m.power))
+                Spacer()
+                Text(String(format: "set %.2f V / %.3f A", m.vset, m.iset))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+
+            activityCard
+
+            OutputButton(m: m)
+            if let trip = m.lastTrip {
+                Label(trip, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red)
+            }
+            if let msg = m.message {
+                Text(msg).font(.caption).foregroundStyle(.orange)
+            }
+
+            Divider()
+            controls.disabled(!m.connected || m.chargeActive)
+
+            Divider()
+            HStack {
+                Button("Open KA3005P") {
+                    openWindow(id: "main")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                SettingsLink { Text("Settings…") }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(14)
+        .frame(width: 320)
+        .tint(Brand.blue)
+    }
+
+    /// The charge or sequence in progress, with a Stop button.
+    @ViewBuilder private var activityCard: some View {
+        if m.chargeActive {
+            card(title: "Charging · \(m.chargePhase.rawValue)",
+                 detail: String(format: "%@ · %.0f mAh · %.3f A", hms(m.chargeStarted.map { Date().timeIntervalSince($0) } ?? 0),
+                                m.ah * 1000, m.iout)) { m.stopCharge() }
+        } else if m.seqRunning, let i = m.seqIndex {
+            card(title: "Sequence · step \(i + 1) of \(m.steps.count)",
+                 detail: m.seqRemaining.map { String(format: "%.0f s left in this step", $0) } ?? "") {
+                m.stopSequence(turnOff: true)
+            }
+        }
+    }
+
+    private func card(title: String, detail: String, stop: @escaping () -> Void) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Stop", action: stop)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Brand.blue.opacity(0.12)))
+    }
+
+    /// Setpoints (applied on Return), quick buttons and memories.
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Set").foregroundStyle(.secondary)
+                NumberField(value: Binding(get: { m.vset }, set: { m.apply(volts: $0) }), digits: 2, width: 64,
+                            commitOnBlur: false)
+                Text("V").foregroundStyle(.secondary)
+                NumberField(value: Binding(get: { m.iset }, set: { m.apply(amps: $0) }), digits: 3, width: 64,
+                            commitOnBlur: false)
+                Text("A").foregroundStyle(.secondary)
+                Spacer()
+            }
+            .help("Type a value and press Return")
+            HStack(spacing: 3) {
+                ForEach(PSUModel.quickVolts, id: \.self) { v in
+                    Button(String(format: "%g V", v)) { m.apply(volts: v) }
+                        .disabled(v > m.limits.maxVolts)
+                }
+            }
+            HStack(spacing: 3) {
+                ForEach(PSUModel.quickAmps, id: \.self) { a in
+                    Button(a < 0.5 ? String(format: "%.0f mA", a * 1000) : String(format: "%g A", a)) { m.apply(amps: a) }
+                        .disabled(a > m.limits.maxAmps)
+                }
+            }
+            HStack(spacing: 3) {
+                ForEach(1...5, id: \.self) { n in
+                    Button("M\(n)") { m.recall(n) }
+                        .disabled(m.outputOn)
+                        .help(m.outputOn ? "Turn the output off to recall" : "Recall M\(n)")
+                }
+                Spacer()
+            }
+        }
+        .controlSize(.small)
+    }
+}
+
+/// A bare line chart, no axes, for the menu bar panel.
+struct Sparkline: View {
+    let data: [Sample]
+    let value: KeyPath<Sample, Double>
+    let color: Color
+
+    var body: some View {
+        Chart(data, id: \.t) { s in
+            LineMark(x: .value("Time", s.t), y: .value("Value", s[keyPath: value]))
+                .foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: 1.5))
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Brand.card))
+    }
+}
