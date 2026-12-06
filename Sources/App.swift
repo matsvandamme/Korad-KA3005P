@@ -54,7 +54,7 @@ struct SupplyMenu: View {
                 .disabled(!m.connected || m.outputOn || m.chargeActive)
         }
         Divider()
-        Button(m.beepOn == true ? "Turn Beeper Off" : "Turn Beeper On") { m.setBeep(!(m.beepOn ?? false)) }
+        Button(m.beepOn ? "Turn Beeper Off" : "Turn Beeper On") { m.setBeep(!m.beepOn) }
             .disabled(!m.connected)
     }
 

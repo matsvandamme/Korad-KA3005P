@@ -140,8 +140,10 @@ struct ControlPanel: View {
             }
 
             HStack(spacing: 12) {
-                Toggle("Beeper", isOn: Binding(get: { m.beepOn ?? false }, set: { m.setBeep($0) }))
-                    .help("The front-panel beeper (read from the supply)")
+                ProtectionButton(name: "Beeper", state: m.beepOn,
+                                 help: "The front-panel beeper. The supply can't report it, so the app sends " +
+                                       "this setting every time it connects.") { m.setBeep($0) }
+                    .frame(width: 120)
                 Spacer()
                 Toggle("Soft start", isOn: $m.softStart)
                     .help("When the output switches on, ramp the voltage up from 0 instead of jumping, " +
@@ -323,22 +325,24 @@ struct NumberField: View {
     }
 }
 
+/// On/off button for a setting the supply can't report; the app sends it on every connect.
 struct ProtectionButton: View {
     let name: String
-    let state: Bool?
+    let state: Bool
+    var help: String?
     let set: (Bool) -> Void
 
     var body: some View {
-        Button { set(!(state ?? false)) } label: {
+        Button { set(!state) } label: {
             HStack(spacing: 6) {
                 Text(name).bold()
-                Text(state.map { $0 ? "ON" : "OFF" } ?? "?")
-                    .foregroundStyle(state == true ? Color.green : Color.secondary)
+                Text(state ? "ON" : "OFF")
+                    .foregroundStyle(state ? Color.green : Color.secondary)
             }
             .frame(maxWidth: .infinity)
         }
-        .help("\(name): output switches off when the set \(name == "OVP" ? "voltage" : "current") is exceeded. " +
-              "The supply doesn't report this setting, so \"?\" means it hasn't been set since the app started.")
+        .help(help ?? "\(name): output switches off when the set \(name == "OVP" ? "voltage" : "current") is exceeded. " +
+              "The supply can't report this setting, so the app sends it every time it connects.")
     }
 }
 

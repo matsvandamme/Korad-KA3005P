@@ -53,7 +53,7 @@ final class PSUModel: ObservableObject {
     typealias Done = (String?) -> Void
 
     static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0]
-    private static let historyCap = 60_000  // ~5 h at the poll rate
+    private static let historyCap = 120_000  // ~5 h at ~6 readings per second
 
     // Connection
     @Published var ports: [String] = []
@@ -70,11 +70,12 @@ final class PSUModel: ObservableObject {
     @Published var iout = 0.0
     @Published var outputOn = false
     @Published var cv = true
-    // STATUS? doesn't report OVP/OCP, so these are nil until set from this app.
-    @Published var ovp: Bool?
-    @Published var ocp: Bool?
-    // STATUS? does report the beeper (bit 4).
-    @Published var beepOn: Bool?
+    // The supply can't report OVP, OCP or the beeper (STATUS bit 4 is documented as the
+    // beeper but stays put through BEEP0/BEEP1 on a KA3005P V2.0). So the app keeps the
+    // last choice and sends it on every connect: what's shown is then what the supply has.
+    @Published var ovp: Bool { didSet { UserDefaults.standard.set(ovp, forKey: "ovp") } }
+    @Published var ocp: Bool { didSet { UserDefaults.standard.set(ocp, forKey: "ocp") } }
+    @Published var beepOn: Bool { didSet { UserDefaults.standard.set(beepOn, forKey: "beep") } }
 
     // Soft start: ramp the voltage up when the output is switched on
     @Published var softStart: Bool { didSet { UserDefaults.standard.set(softStart, forKey: "softStart") } }
@@ -164,6 +165,10 @@ final class PSUModel: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
+        // Factory settings until the user picks something.
+        ovp = d.object(forKey: "ovp") as? Bool ?? false
+        ocp = d.object(forKey: "ocp") as? Bool ?? false
+        beepOn = d.object(forKey: "beep") as? Bool ?? true
         softStart = d.bool(forKey: "softStart")
         softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
         charge = PSUModel.load("charge") ?? ChargeSettings()
@@ -171,7 +176,8 @@ final class PSUModel: ObservableObject {
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = UserDefaults.standard.bool(forKey: "notifications")
         refreshPorts()
-        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        // A reading cycle (VOUT, IOUT, STATUS) takes ~0.12 s, so this polls about 6 times a second.
+        let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
         if selectedPort.contains("usbmodemNT") { connect() }
@@ -214,11 +220,16 @@ final class PSUModel: ObservableObject {
 
     private func open(_ path: String) {
         connecting = true
+        let (ovp, ocp, beep) = (self.ovp, self.ocp, beepOn)
         queue.async {
             do {
                 let dev = try KA3005P(path: path)
                 let id = try dev.identify()
                 guard id.hasPrefix("KORAD") else { throw PSUError.notKorad(id) }
+                // Unreadable settings: apply the remembered ones so the display is true.
+                try dev.setOVP(ovp)
+                try dev.setOCP(ocp)
+                try dev.setBeep(beep)
                 let r = try dev.readAll()
                 self.psu = dev
                 DispatchQueue.main.async {
@@ -334,7 +345,7 @@ final class PSUModel: ObservableObject {
             }
             // OVP trips when the terminals sit above VSET, which is exactly what a
             // charged capacitor or battery does while VSET ramps up from 0.
-            if ramp && ovp == true {
+            if ramp && ovp {
                 reject("Soft start can't be used with OVP on; turn one of them off", done)
                 return
             }
@@ -364,7 +375,10 @@ final class PSUModel: ObservableObject {
         run({ dev in
             try dev.setBeep(on)
             return try dev.measure()
-        }, done: done)
+        }, done: { err in
+            if err == nil { self.beepOn = on }
+            done?(err)
+        })
     }
 
     func setProtection(ovp: Bool? = nil, ocp: Bool? = nil, done: Done? = nil) {
@@ -444,7 +458,6 @@ final class PSUModel: ObservableObject {
         iout = r.iout
         outputOn = r.status & 0x40 != 0
         cv = r.status & 0x01 != 0
-        beepOn = r.status & 0x10 != 0
 
         if wasOn, outputOn, let last = lastSample {
             let dt = now.timeIntervalSince(last)
@@ -704,14 +717,14 @@ final class PSUModel: ObservableObject {
             "watts": power,
             "output": outputOn,
             "mode": mode,
-            "ovp": ovp.map { $0 as Any } ?? NSNull(),
-            "ocp": ocp.map { $0 as Any } ?? NSNull(),
+            "ovp": ovp,
+            "ocp": ocp,
             "amp_hours": ah,
             "watt_hours": wh,
             "limits": ["max_volts": limits.maxVolts, "max_amps": limits.maxAmps],
             "sequence": ["running": seqRunning, "step": seqIndex.map { ($0 + 1) as Any } ?? NSNull(), "steps": steps.count],
             "last_trip": lastTrip ?? NSNull(),
-            "beep": beepOn.map { $0 as Any } ?? NSNull(),
+            "beep": beepOn,
             "soft_start": ["on": softStart, "seconds": softStartSeconds],
             "charger": chargerDict(),
             "message": message ?? NSNull(),

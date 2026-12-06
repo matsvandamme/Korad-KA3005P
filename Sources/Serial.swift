@@ -130,9 +130,9 @@ final class KA3005P {
                 skipped += 1
             }
         }
-        // Stray trailing byte, e.g. "0.050K"; it comes right behind the reply,
-        // so a short quiet period is enough and keeps the poll rate up.
-        try port.drain(idle: 0.02)
+        // Stray trailing byte ("0.050K"): on a KA3005P V2.0 only ISET1? sends one, about
+        // 1 ms after the ~29 ms reply, so 10 ms of quiet is ample and keeps the poll rate up.
+        try port.drain(idle: 0.01)
         if let length, reply.count < length { throw PSUError.timeout(cmd) }
         return length.map { Array(reply.prefix($0)) } ?? reply
     }
