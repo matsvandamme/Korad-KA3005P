@@ -29,6 +29,16 @@
 > [!WARNING]
 > **Safety notice.** Bench power supplies and battery charging can cause fire, burns and damage. The app's limits, cut-offs and charger checks are software aids, not safety devices: they only work while the app runs and is connected, and if it quits or loses USB the supply keeps its last output. You are responsible for your setup; never leave a charge unattended. Provided as is, without warranty (MIT). Korad is a trademark of its owner; this project isn't affiliated with Korad. The app shows the full notice before first use (**Help › Safety Notice**).
 
+## Which supply
+
+<img src="docs/ka3005p.jpg" alt="Korad KA3005P front panel" width="170" align="right">
+
+This project is for the **Korad KA3005P**: a single-channel programmable bench supply, 0–30 V and 0–5 A, controlled over USB. The front panel says *KA3005P PROGRAMMABLE DC POWER SUPPLY 30V 5A*.
+
+It was developed and tested on a unit with firmware **V2.0** (the app shows the model and firmware after it connects). Supplies sold under other names with the same front panel and commands may work, but haven't been tested.
+
+<br clear="right">
+
 ## Highlights
 
 | | |
