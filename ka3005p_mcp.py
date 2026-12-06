@@ -143,15 +143,18 @@ TOOLS += [
                        "charge voltage (Li-ion 4.20, LiFePO4 3.65, lead-acid 2.40 V per cell), then constant voltage "
                        "until the current falls below end_amps. Returns immediately; follow it with get_status "
                        "(charger field). Only use with a battery the user has confirmed is connected, with the "
-                       "chemistry, cell count and currents they gave. The output must be off. NiMH/NiCd are not "
-                       "supported." + APP_NOTE,
+                       "chemistry, cell count and currents they gave. The output must be off. Lithium cells below "
+                       "2.5 V per cell (LiFePO4 2.0 V) are refused as over-discharged. storage=true charges Li-ion "
+                       "to 3.80 V per cell instead, and stops if the cell is already above that (the supply can't "
+                       "discharge). Multi-cell lithium packs aren't balanced. NiMH/NiCd are not supported." + APP_NOTE,
         "inputSchema": {"type": "object", "properties": {
             "chemistry": {"type": "string", "enum": ["li-ion", "lifepo4", "lead-acid"]},
             "cells": {"type": "integer", "minimum": 1, "maximum": 12, "description": "cells in series"},
             "amps": {"type": "number", "exclusiveMinimum": 0, "maximum": 5.1, "description": "charge current"},
             "end_amps": {"type": "number", "minimum": 0.03, "description": "end when current falls below this"},
             "max_hours": {"type": "number", "minimum": 0.1, "maximum": 48},
-            "float": {"type": "boolean", "default": False, "description": "lead-acid only: hold at float voltage"}},
+            "float": {"type": "boolean", "default": False, "description": "lead-acid only: hold at float voltage"},
+            "storage": {"type": "boolean", "default": False, "description": "li-ion only: charge to 3.80 V/cell"}},
             "required": ["chemistry", "cells", "amps", "end_amps", "max_hours"]},
     },
     {
@@ -331,6 +334,7 @@ def call_app_tool(name, a):
     if name == "start_charge":
         body = {k: a[k] for k in ("chemistry", "cells", "amps", "end_amps", "max_hours")}
         body["float"] = bool(a.get("float", False))
+        body["storage"] = bool(a.get("storage", False))
         return psu.call("POST", "/charge/start", body)
     if name == "stop_charge":
         return psu.call("POST", "/charge/stop", {})

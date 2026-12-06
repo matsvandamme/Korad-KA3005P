@@ -209,7 +209,7 @@ final class APIServer {
                 return bad("Give chemistry (li-ion, lifepo4, lead-acid), cells, amps, end_amps and max_hours")
             }
             let s = ChargeSettings(chemistry: chem, cells: cells, amps: amps, endAmps: end, maxHours: hours,
-                                   float: json["float"] as? Bool ?? false)
+                                   float: json["float"] as? Bool ?? false, storage: json["storage"] as? Bool ?? false)
             m.startCharge(s, done: respond)
         case ("POST", "/charge/stop"):
             m.stopCharge(done: respond)

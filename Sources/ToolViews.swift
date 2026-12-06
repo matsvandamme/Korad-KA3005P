@@ -18,8 +18,15 @@ struct ChargerTab: View {
                 LabeledContent("Cells in series") {
                     Stepper(value: $m.charge.cells, in: 1...12) { Text("\(s.cells)").monospacedDigit() }
                 }
+                if let level = s.chemistry.storageVolts {
+                    Picker("Charge to", selection: $m.charge.storage) {
+                        Text(String(format: "Full (%.2f V per cell)", s.chemistry.chargeVolts)).tag(false)
+                        Text(String(format: "Storage (%.2f V per cell)", level)).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
                 LabeledContent("Charge voltage") {
-                    Text(String(format: "%.2f V (%.2f V per cell)", s.volts, s.chemistry.chargeVolts)).monospacedDigit()
+                    Text(String(format: "%.2f V (%.2f V per cell)", s.volts, s.perCellVolts)).monospacedDigit()
                 }
                 LabeledContent("Charge current") { unitField($m.charge.amps, "A") }
                 LabeledContent("End when current falls below") { unitField($m.charge.endAmps, "A") }
@@ -30,7 +37,7 @@ struct ChargerTab: View {
             } header: {
                 Text("Battery")
             } footer: {
-                Text("Typical: charge at 0.5 C and end at 0.05–0.1 C, where C is the capacity in Ah (a 2000 mAh cell: 1 A, ending at 0.1–0.2 A). Check the cell's datasheet. NiMH and NiCd aren't supported: they need a different end-of-charge method.")
+                Text("Typical: charge at 0.5 C and end at 0.05–0.1 C, where C is the capacity in Ah (a 2000 mAh cell: 1 A, ending at 0.1–0.2 A). Check the cell's datasheet. Lithium cells below the over-discharge limit (2.5 V per cell, LiFePO4 2.0 V) are refused. Storage charge only charges up: the supply can't discharge a cell that's above storage level. NiMH and NiCd aren't supported: they need a different end-of-charge method.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(m.chargeActive)

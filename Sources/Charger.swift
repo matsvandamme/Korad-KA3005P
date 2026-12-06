@@ -42,6 +42,20 @@ enum Chemistry: String, CaseIterable, Codable, Identifiable {
         case .leadAcid: return nil
         }
     }
+
+    /// Below this a cell was over-discharged and may be internally damaged (copper
+    /// dissolution); dedicated chargers refuse it, and so does this one.
+    var overDischargedBelow: Double? {
+        switch self {
+        case .liIon: return 2.5
+        case .lifepo4: return 2.0
+        case .leadAcid: return nil
+        }
+    }
+
+    /// Storage level per cell. Li-ion/LiPo only: LiFePO4's voltage is too flat around
+    /// half charge to find it by voltage.
+    var storageVolts: Double? { self == .liIon ? 3.80 : nil }
 }
 
 struct ChargeSettings: Codable, Equatable {
@@ -51,9 +65,29 @@ struct ChargeSettings: Codable, Equatable {
     var endAmps = 0.05
     var maxHours = 4.0
     var float = false
+    /// Charge to storage level instead of full.
+    var storage = false
 
-    var volts: Double { Double(cells) * chemistry.chargeVolts }
+    var perCellVolts: Double {
+        storage ? chemistry.storageVolts ?? chemistry.chargeVolts : chemistry.chargeVolts
+    }
+    var volts: Double { Double(cells) * perCellVolts }
     var prechargeAmps: Double { min(amps, max(0.05, amps * 0.1)) }
+}
+
+extension ChargeSettings {
+    // Settings saved before a field existed still load, with that field at its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ChargeSettings()
+        chemistry = try c.decodeIfPresent(Chemistry.self, forKey: .chemistry) ?? d.chemistry
+        cells = try c.decodeIfPresent(Int.self, forKey: .cells) ?? d.cells
+        amps = try c.decodeIfPresent(Double.self, forKey: .amps) ?? d.amps
+        endAmps = try c.decodeIfPresent(Double.self, forKey: .endAmps) ?? d.endAmps
+        maxHours = try c.decodeIfPresent(Double.self, forKey: .maxHours) ?? d.maxHours
+        float = try c.decodeIfPresent(Bool.self, forKey: .float) ?? d.float
+        storage = try c.decodeIfPresent(Bool.self, forKey: .storage) ?? d.storage
+    }
 }
 
 enum ChargePhase: String {
@@ -91,6 +125,7 @@ extension PSUModel {
         }
         if s.endAmps >= s.amps { return "End current must be below the charge current" }
         if !(0.1...48).contains(s.maxHours) { return "Time limit must be 0.1–48 h" }
+        if s.storage, s.chemistry.storageVolts == nil { return "Storage charge is only available for Li-ion / LiPo" }
         return nil
     }
 
@@ -108,6 +143,7 @@ extension PSUModel {
         message = nil
         chargeNote = nil
         chargeSawCC = false
+        chargeChecked = false
         chargeEndSince = nil
         chargeStarted = Date()
         // Lithium starts at pre-charge current until the first reading shows the cell isn't
@@ -167,6 +203,26 @@ extension PSUModel {
             return
         }
         let perCell = vout / Double(s.cells)
+        // First reading with the output on: close to the battery's own voltage, since lithium
+        // starts at the low pre-charge current. (Nothing connected reads as the setpoint.)
+        if !chargeChecked {
+            chargeChecked = true
+            if let floor = s.chemistry.overDischargedBelow, perCell < floor {
+                finishCharge(.stopped, String(format:
+                    "The battery reads %.2f V (%.2f V per cell), below the %.1f V over-discharge limit. Check the " +
+                    "connection and polarity; a cell that really sat this low may be damaged and shouldn't be charged.",
+                    vout, perCell, floor))
+                return
+            }
+            // The supply can't sink current: above the target it just reads the battery at ~0 A.
+            if s.storage, let level = s.chemistry.storageVolts, perCell > level + 0.02, iout < 0.005 {
+                finishCharge(.stopped, String(format:
+                    "The battery is at %.2f V per cell, already above the %.2f V storage level. The supply can't " +
+                    "discharge it: use a charger with a storage (discharge) function, or run it down in use.",
+                    perCell, level))
+                return
+            }
+        }
         switch chargePhase {
         case .precharge:
             if let low = s.chemistry.prechargeBelow, perCell >= low + 0.05 || cv {
@@ -198,8 +254,9 @@ extension PSUModel {
     private func completeCharge() {
         let s = charge
         let note = chargeSawCC || ah > 0.002
-            ? String(format: "Current fell below %.0f mA", s.endAmps * 1000)
-            : "The current was below the end current from the start: the battery was already full, or isn't connected"
+            ? (s.storage ? "Storage level reached: " : "") + String(format: "current fell below %.0f mA", s.endAmps * 1000)
+            : "The current was below the end current from the start: the battery was already " +
+              (s.storage ? "at storage level" : "full") + ", or isn't connected"
         if s.float, let fv = s.chemistry.floatVolts {
             chargePhase = .float
             chargeNote = note + String(format: "; holding at %.2f V float", fv * Double(s.cells))

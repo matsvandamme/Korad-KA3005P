@@ -162,6 +162,7 @@ final class PSUModel: ObservableObject {
     var chargeCommandPending = false
     var chargeEndSince: Date?
     var chargeSawCC = false
+    var chargeChecked = false  // first-reading checks (over-discharge, above storage level) done
 
     init() {
         let d = UserDefaults.standard
@@ -741,6 +742,7 @@ final class PSUModel: ObservableObject {
             "phase": chargePhase.rawValue,
             "active": chargeActive,
             "chemistry": s.chemistry.rawValue,
+            "target": s.storage ? "storage" : "full",
             "cells": s.cells,
             "charge_volts": s.volts,
             "charge_amps": s.amps,
