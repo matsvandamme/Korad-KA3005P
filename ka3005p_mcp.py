@@ -168,8 +168,8 @@ TOOLS += [
     {
         "name": "measure_resistance",
         "description": "Measure a resistor connected to the terminals. Energizes it with at most max_watts "
-                       "(required: pick it from the part's power rating), at the highest current that allows, "
-                       "and fits two points so the current readback's offset cancels. The output must be off; it "
+                       "(required: pick it from the part's power rating; never exceeded), at the highest current that "
+                       "allows, and reports V/I there. The output must be off; it "
                        "is switched off and the setpoints are restored afterwards. Takes about 10 s. Accuracy is "
                        "limited by the supply's 1 mA current readback: a few percent at tens of mA." + APP_NOTE,
         "inputSchema": {"type": "object", "properties": {
@@ -271,28 +271,36 @@ def measure_resistance(psu, status, max_watts):
             return {"result": f"open circuit or above ~{v_probe / 0.004:.0f} Ω (current below the 4 mA readback floor "
                               f"at {probe['volts']:.2f} V)"}
         r0 = probe["volts"] / probe["amps"]
-        # Highest current the power budget allows, within the soft limits.
-        v_hi = min(max_v, math.sqrt(max_watts * r0) * 0.98)
-        i_cap = min(max_a, v_hi / r0 * 1.3)
-        psu.call("POST", "/set", {"amps": i_cap, "volts": v_hi})
-        hi = settle_read(psu, reads=3)
+        # Highest current the power budget allows, within the soft limits. r0 runs high (the
+        # readback is a few mA low at small currents), so the cap is VSET × ISET ≤ max_watts
+        # itself, not a margin on r0: if the part is lower than r0, the supply goes into CC.
+        def at_budget(r_est):
+            v = min(max_v, math.sqrt(max_watts * r_est) * 0.92)  # margin keeps it in CV if r_est is a bit high
+            psu.call("POST", "/set", {"amps": min(max_a, max_watts / v), "volts": v})
+            return v, settle_read(psu, reads=3)
+        # The estimate from the small probe current runs high; refine it once at the higher current.
+        v_hi, hi = at_budget(r0)
+        v_hi, hi = at_budget(avg(hi, "volts") / max(avg(hi, "amps"), 0.001))
         psu.call("POST", "/set", {"volts": v_hi / 2})
         lo = settle_read(psu, reads=3)
         v1, i1, v2, i2 = avg(lo, "volts"), avg(lo, "amps"), avg(hi, "volts"), avg(hi, "amps")
         r_ratio = v2 / i2
         r_slope = (v2 - v1) / (i2 - i1) if abs(i2 - i1) >= 0.002 else None
-        # ±0.5 mA rounding plus a few mA offset seen on this readback at low currents.
-        unc = r_ratio * (0.0035 / i2 + 0.01 / v2)
+        # ±0.5 mA rounding plus the readback's low bias, measured on a V2.0 at ≤1.5 mA above
+        # 20 mA (about 3 mA at 6 mA, so the bias isn't constant and the slope doesn't cancel it).
+        unc = r_ratio * (0.002 / i2 + 0.01 / v2)
         return {
-            "resistance_ohm": round(r_slope if r_slope else r_ratio, 2),
+            "resistance_ohm": round(r_ratio, 2),
             "ratio_at_full_ohm": round(r_ratio, 2),
             "two_point_slope_ohm": round(r_slope, 2) if r_slope else None,
             "estimated_uncertainty_ohm": round(unc, 1),
             "points": {"high": [round(v2, 3), round(i2, 4)], "low": [round(v1, 3), round(i1, 4)]},
             "max_dissipation_w": round(v2 * i2, 3),
             "mode_at_high": hi[-1]["mode"],
-            "note": "the two-point slope cancels a constant current-readback offset; the ratio doesn't. "
-                    "If they differ a lot, the part isn't linear (e.g. heating) or the current is too small.",
+            "note": "resistance_ohm is V/I at the highest current, where the current readback's error is "
+                    "smallest. The two-point slope is a cross-check: the readback bias shrinks as the current "
+                    "rises, so the slope reads low; a large difference beyond that means a non-linear part "
+                    "(e.g. heating) or too little current.",
         }
 
     return energized(psu, status, body)
