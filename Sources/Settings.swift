@@ -39,6 +39,8 @@ final class AppSettings: ObservableObject {
     }
     @Published var checkForUpdates: Bool { didSet { d.set(checkForUpdates, forKey: "checkForUpdates") } }
     @Published var welcomeShown: Bool { didSet { d.set(welcomeShown, forKey: "welcomeShown") } }
+    /// The safety notice has been acknowledged (shown before anything else until it is).
+    @Published var noticeAccepted: Bool { didSet { d.set(noticeAccepted, forKey: "safetyNoticeAccepted") } }
     @Published var loginItemStatus = ""
 
     private var hotKey: GlobalHotKey?
@@ -50,6 +52,7 @@ final class AppSettings: ObservableObject {
         hotKeyOn = d.object(forKey: "hotKey") as? Bool ?? true
         checkForUpdates = d.object(forKey: "checkForUpdates") as? Bool ?? true
         welcomeShown = d.bool(forKey: "welcomeShown")
+        noticeAccepted = d.bool(forKey: "safetyNoticeAccepted")
         refreshLoginItem()
     }
 

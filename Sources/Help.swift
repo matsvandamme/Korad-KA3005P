@@ -11,8 +11,24 @@ struct ManualTopic: Identifiable, Hashable {
     let body: String
 }
 
+/// Shown once before first use (and from Help › Safety Notice); also the manual's first topic.
+enum SafetyNotice {
+    static let title = "Safety notice"
+    static let points: [String] = [
+        "**Bench power supplies can cause fire, burns and damage.** You are responsible for what you connect, the settings you use and the safety of your setup. Set the current limit before switching the output on.",
+        "**The app's protections are aids, not safety devices.** Soft limits, cut-offs, the charger's checks and soft start/end are software. They can fail, and they only work while the app is running and connected over USB.",
+        "**If the app quits, crashes or loses the USB connection, the supply keeps running** at its last settings, including during a charge or sequence. Use OVP/OCP on the supply, a fuse or other hardware protection where it matters.",
+        "**Battery charging carries a risk of fire.** Never leave a charge unattended, check the polarity, follow the battery's datasheet, and don't charge damaged, swollen or deeply discharged cells. Multi-cell lithium packs need a balance charger.",
+        "**Readings are not calibrated.** Currents below about 30 mA read a few mA low, and the voltage setting isn't exact. Check critical values with a calibrated meter.",
+        "**Scripts and AI assistants (CLI, API, MCP) can switch the output on.** Keep the app open while they drive the supply so its limits apply, and only connect loads that can take the settings they may use.",
+        "**This software is provided as is, without warranty of any kind** (MIT License). Korad is a trademark of its owner; this project isn't affiliated with or endorsed by Korad.",
+    ]
+}
+
 enum Manual {
     static let topics: [ManualTopic] = [
+        ManualTopic(id: "notice", title: SafetyNotice.title, symbol: "exclamationmark.triangle",
+                    body: SafetyNotice.points.joined(separator: "\n\n")),
         ManualTopic(id: "start", title: "Getting started", symbol: "play.circle", body: """
             Plug the KA3005P into your Mac with its USB cable. No driver is needed. The app finds the supply and connects; if it doesn't, pick the port at the top right of the window and click **Connect**. The port menu names each USB device: the Korad is "USB Virtual COM".
 
@@ -148,5 +164,58 @@ struct ManualView: View {
 
     private func markdown(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+}
+
+// MARK: - Safety notice
+
+/// Before first use: "I understand" or Quit. From Help › Safety Notice afterwards: Close.
+struct SafetyNoticeView: View {
+    @ObservedObject var s: AppSettings
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.title)
+                    .foregroundStyle(.orange)
+                Text(SafetyNotice.title).font(.title2.weight(.semibold))
+                Spacer()
+                VMATLockup(height: 16)
+            }
+            Text("Please read this before you use KA3005P Control.")
+                .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(SafetyNotice.points, id: \.self) { p in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•")
+                            Text((try? AttributedString(markdown: p)) ?? AttributedString(p))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.trailing, 8)
+            }
+            HStack {
+                if s.noticeAccepted {
+                    Spacer()
+                    Button("Close", action: close).keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Quit") { NSApp.terminate(nil) }
+                    Spacer()
+                    Button("I understand") {
+                        s.noticeAccepted = true
+                        close()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(22)
+        .frame(width: 560, height: 600)
+        .tint(Brand.blue)
     }
 }

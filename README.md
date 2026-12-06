@@ -26,6 +26,9 @@
   <img src="docs/screenshot-light.png" alt="The KA3005P app: readouts and controls on the left, live voltage, current and power charts on the right">
 </picture>
 
+> [!WARNING]
+> **Safety notice.** Bench power supplies and battery charging can cause fire, burns and damage. The app's limits, cut-offs and charger checks are software aids, not safety devices: they only work while the app runs and is connected, and if it quits or loses USB the supply keeps its last output. You are responsible for your setup; never leave a charge unattended. Provided as is, without warranty (MIT). Korad is a trademark of its owner; this project isn't affiliated with Korad. The app shows the full notice before first use (**Help › Safety Notice**).
+
 ## Highlights
 
 | | |

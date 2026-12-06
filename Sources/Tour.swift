@@ -100,6 +100,8 @@ final class UIState: ObservableObject {
     @Published var tab = MainTab.chart
     @Published var chartWindow = ChartWindow.m5
     @Published private(set) var tourStep: Int?
+    /// Help › Safety Notice (it also shows by itself until it's been accepted).
+    @Published var showNotice = false
     private(set) var baseline = TourSnapshot()
 
     func startTour() { go(0) }

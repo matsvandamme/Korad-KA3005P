@@ -47,9 +47,18 @@ struct ContentView: View {
             // KA3005P_TOUR_STEP=n opens the tour at step n (screenshots, testing).
             if let n = ProcessInfo.processInfo.environment["KA3005P_TOUR_STEP"].flatMap(Int.init) {
                 ui.go(n)
-            } else if !settings.welcomeShown, ui.tourStep == nil {
+            } else if settings.noticeAccepted, !settings.welcomeShown, ui.tourStep == nil {
                 ui.startTour()
             }
+        }
+        // The safety notice comes first; the tour follows once it's accepted.
+        .sheet(isPresented: Binding(get: { !settings.noticeAccepted || ui.showNotice },
+                                    set: { if !$0 { ui.showNotice = false } })) {
+            SafetyNoticeView(s: settings) {
+                ui.showNotice = false
+                if !settings.welcomeShown, ui.tourStep == nil { ui.startTour() }
+            }
+            .interactiveDismissDisabled(!settings.noticeAccepted)
         }
         .tint(Brand.blue)
     }

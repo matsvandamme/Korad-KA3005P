@@ -78,6 +78,11 @@ struct HelpMenu: View {
     var body: some View {
         Button("KA3005P Manual") { openWindow(id: "manual") }
             .keyboardShortcut("?", modifiers: .command)
+        Button("Safety Notice") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            Shared.ui.showNotice = true
+        }
         Button("Take the Tour") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
