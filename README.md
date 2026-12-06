@@ -28,6 +28,7 @@ open KA3005P.app
 Drag `KA3005P.app` to `/Applications` if you want to keep it. It connects automatically when it finds the supply; if not, pick the port at the top right and click **Connect**.
 
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works.
+- **− / +** step the voltage or current by the selected step size (0.01/0.1/1 V, 0.001/0.01/0.1 A); hold to repeat. **Max** jumps to the soft limit; for voltage only while the output is off.
 - **Memories**: click M1–M5 to recall (output must be off), right-click to save.
 - **OVP / OCP** show `?` until you set them, because the supply doesn't report their state.
 - **Chart**: voltage, current and power over 1 min to all history.
