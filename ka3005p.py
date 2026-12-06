@@ -48,7 +48,7 @@ def find_port():
 DEFAULT_PORT = find_port()
 API_URL = os.environ.get("KA3005P_API", "http://127.0.0.1:53005")
 MAX_VOLTS = 30.0
-MAX_AMPS = 5.1  # the KA3005P accepts up to 5.100 A (rated 5 A)
+MAX_AMPS = 5.0  # rated maximum (the firmware would accept up to 5.100 A)
 # The firmware drops commands that arrive back-to-back.
 COMMAND_GAP = 0.05
 

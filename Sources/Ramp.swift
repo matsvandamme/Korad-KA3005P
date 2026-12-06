@@ -12,11 +12,14 @@ struct Ramp {
     private(set) var to: Double
     /// The setpoint to put back once the output is off (soft end, or a ramp cut short).
     private(set) var restore: Double
-    let start = Date()
+    private(set) var start = Date()
+    /// False until the output is on (soft start): no steps are sent before then.
+    private(set) var started: Bool
     let seconds: Double
 
-    init(up: Bool, from: Double, to: Double, restore: Double, seconds: Double) {
+    init(up: Bool, from: Double, to: Double, restore: Double, seconds: Double, started: Bool = true) {
         self.up = up
+        self.started = started
         self.from = from
         self.to = to
         self.restore = restore
@@ -28,6 +31,12 @@ struct Ramp {
     func volts(at t: Date) -> Double {
         let f = min(max(t.timeIntervalSince(start) / seconds, 0), 1)
         return from + (to - from) * f
+    }
+
+    /// Starts the clock once the output is actually on.
+    mutating func begin() {
+        start = Date()
+        started = true
     }
 
     /// A new setpoint during soft start: keep the end time and head straight from where the

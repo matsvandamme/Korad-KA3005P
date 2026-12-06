@@ -188,11 +188,8 @@ final class PSUModel: ObservableObject {
         softEnd = d.bool(forKey: "softEnd")
         softEndSeconds = d.object(forKey: "softEndSeconds") as? Double ?? 1.0
         charge = PSUModel.load("charge") ?? ChargeSettings()
-        var saved: Limits = PSUModel.load("limits") ?? Limits()
-        // The hardware maximum used to be 5 A; a soft limit still at that old default
-        // follows it up to 5.1 A. One the user lowered stays where they put it.
-        if saved.maxAmps == 5.0 { saved.maxAmps = KA3005P.maxAmps }
-        limits = saved
+        // Clamped here because didSet doesn't run in init (a saved 5.1 A limit comes down to 5 A).
+        limits = (PSUModel.load("limits") ?? Limits()).clamped()
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = UserDefaults.standard.bool(forKey: "notifications")
         refreshPorts()
@@ -296,7 +293,7 @@ final class PSUModel: ObservableObject {
         if connected {
             guard !pollInFlight else { return }
             pollInFlight = true
-            if let r = ramp { rampStep(r); return }
+            if let r = ramp, r.started { rampStep(r); return }
             pollCount += 1
             // Re-read setpoints now and then in case someone turns the front-panel knob.
             let full = pollCount % 4 == 0
@@ -417,13 +414,15 @@ final class PSUModel: ObservableObject {
         }
         // The ramp itself runs in steps from the poll timer (rampStep), so readings, cut-offs
         // and Output Off keep working throughout. Its steps queue behind this block.
-        ramp = Ramp(up: true, from: 0, to: vset, restore: vset, seconds: softStartSeconds)
+        ramp = Ramp(up: true, from: 0, to: vset, restore: vset, seconds: softStartSeconds, started: false)
         run({ dev in
             try dev.setVoltage(0)
             try dev.setOutput(true)
             return try dev.readAll()
         }, done: { err in
-            if err != nil { self.ramp = nil }
+            // Time from now, not from the click: the commands above take ~0.4 s, which
+            // would otherwise come off the ramp as one big first step.
+            if err != nil { self.ramp = nil } else { self.ramp?.begin() }
             done?(err)
         })
     }

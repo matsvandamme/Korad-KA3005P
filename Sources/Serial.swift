@@ -102,7 +102,7 @@ struct Reading {
 
 final class KA3005P {
     static let maxVolts = 30.0
-    static let maxAmps = 5.1  // the KA3005P accepts up to 5.100 A (rated 5 A)
+    static let maxAmps = 5.0  // rated maximum (the firmware would accept up to 5.100 A)
 
     private let port: SerialPort
 
