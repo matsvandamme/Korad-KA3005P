@@ -25,12 +25,12 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit("terminated"))
 
 SERVER_INFO = {"name": "ka3005p", "version": "1.1.0"}
 INSTRUCTIONS = (
-    "Controls a Korad KA3005P bench power supply (0-30 V, 0-5 A, one channel). "
+    "Controls a Korad KA3005P bench power supply (0-30 V, 0-5.1 A, one channel). "
     "Call get_status before changing anything. Set the current limit before raising the voltage, "
     "and only turn the output on once the setpoints suit what is connected."
 )
 LIMITS_NOTE = ("Soft limits set in KA3005P.app apply when the app is running; "
-               "otherwise only the 30 V / 5 A hardware range is enforced.")
+               "otherwise only the 30 V / 5.1 A hardware range is enforced.")
 
 TOOLS = [
     {
@@ -49,7 +49,7 @@ TOOLS = [
     {
         "name": "set_current",
         "description": "Set the current limit. If the output is ON, it takes effect immediately. " + LIMITS_NOTE,
-        "inputSchema": {"type": "object", "properties": {"amps": {"type": "number", "minimum": 0, "maximum": 5}},
+        "inputSchema": {"type": "object", "properties": {"amps": {"type": "number", "minimum": 0, "maximum": 5.1}},
                         "required": ["amps"]},
     },
     {
@@ -85,7 +85,7 @@ STEP_SCHEMA = {
     "type": "object",
     "properties": {
         "volts": {"type": "number", "minimum": 0, "maximum": 30},
-        "amps": {"type": "number", "minimum": 0, "maximum": 5},
+        "amps": {"type": "number", "minimum": 0, "maximum": 5.1},
         "seconds": {"type": "number", "exclusiveMinimum": 0},
         "output": {"type": "boolean", "default": True},
     },
@@ -129,7 +129,7 @@ TOOLS += [
         "inputSchema": {"type": "object", "properties": {
             "slot": {"type": "integer", "minimum": 1, "maximum": 5},
             "volts": {"type": "number", "minimum": 0, "maximum": 30},
-            "amps": {"type": "number", "minimum": 0, "maximum": 5}},
+            "amps": {"type": "number", "minimum": 0, "maximum": 5.1}},
             "required": ["slot", "volts", "amps"]},
     },
     {
@@ -148,7 +148,7 @@ TOOLS += [
         "inputSchema": {"type": "object", "properties": {
             "chemistry": {"type": "string", "enum": ["li-ion", "lifepo4", "lead-acid"]},
             "cells": {"type": "integer", "minimum": 1, "maximum": 12, "description": "cells in series"},
-            "amps": {"type": "number", "exclusiveMinimum": 0, "maximum": 5, "description": "charge current"},
+            "amps": {"type": "number", "exclusiveMinimum": 0, "maximum": 5.1, "description": "charge current"},
             "end_amps": {"type": "number", "minimum": 0.03, "description": "end when current falls below this"},
             "max_hours": {"type": "number", "minimum": 0.1, "maximum": 48},
             "float": {"type": "boolean", "default": False, "description": "lead-acid only: hold at float voltage"}},
@@ -180,7 +180,7 @@ TOOLS += [
             "v_start": {"type": "number", "minimum": 0, "maximum": 30},
             "v_stop": {"type": "number", "minimum": 0, "maximum": 30},
             "points": {"type": "integer", "minimum": 2, "maximum": 40},
-            "current_limit": {"type": "number", "exclusiveMinimum": 0, "maximum": 5},
+            "current_limit": {"type": "number", "exclusiveMinimum": 0, "maximum": 5.1},
             "max_watts": {"type": "number", "exclusiveMinimum": 0, "maximum": 50}},
             "required": ["v_start", "v_stop", "points", "current_limit", "max_watts"]},
     },
@@ -366,7 +366,7 @@ def snapshot(psu, via):
     vout, iout = psu.measure()
     st = psu.status()
     return {
-        "via": "direct serial (only the 30 V / 5 A hardware range is enforced)",
+        "via": "direct serial (only the 30 V / 5.1 A hardware range is enforced)",
         "set_volts": vset,
         "set_amps": iset,
         "volts": vout,

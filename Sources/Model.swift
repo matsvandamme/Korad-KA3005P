@@ -172,7 +172,11 @@ final class PSUModel: ObservableObject {
         softStart = d.bool(forKey: "softStart")
         softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
         charge = PSUModel.load("charge") ?? ChargeSettings()
-        limits = PSUModel.load("limits") ?? Limits()
+        var saved: Limits = PSUModel.load("limits") ?? Limits()
+        // The hardware maximum used to be 5 A; a soft limit still at that old default
+        // follows it up to 5.1 A. One the user lowered stays where they put it.
+        if saved.maxAmps == 5.0 { saved.maxAmps = KA3005P.maxAmps }
+        limits = saved
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = UserDefaults.standard.bool(forKey: "notifications")
         refreshPorts()

@@ -1,6 +1,6 @@
 # Korad KA3005P control for macOS
 
-A native Mac app, a command-line script and an MCP server for the **Korad KA3005P** bench power supply (0–30 V, 0–5 A) over USB.
+A native Mac app, a command-line script and an MCP server for the **Korad KA3005P** bench power supply (0–30 V, 0–5.1 A) over USB.
 
 ![KA3005P app](docs/screenshot.png)
 
@@ -102,7 +102,7 @@ Basic tools, which also work without the app: `get_status`, `set_voltage`, `set_
 
 These need the app running: `get_history`, `get_statistics`, `run_sequence`, `stop_sequence`, `read_memories`, `write_memory`, `set_beep`, `start_charge`, `stop_charge`, `measure_resistance` and `trace_iv`. Sequences and charges return immediately; follow them with `get_status`. `measure_resistance` and `trace_iv` switch the output on themselves, need an explicit power limit, and always switch it off and restore the setpoints afterwards.
 
-Keep the app open while an AI drives the supply: its soft limits and cut-offs then apply to every call. Without the app, only the 30 V / 5 A hardware range is checked.
+Keep the app open while an AI drives the supply: its soft limits and cut-offs then apply to every call. Without the app, only the 30 V / 5.1 A hardware range is checked.
 
 ## Local API
 
