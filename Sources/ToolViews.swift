@@ -64,7 +64,7 @@ struct ChargerTab: View {
 
             Section("Charge") {
                 HStack {
-                    Button(m.chargeActive ? "Stop charging" : "Start charging") {
+                    Button(m.chargeActive ? "Stop Charging" : "Start Charging") {
                         m.chargeActive ? m.stopCharge() : m.startCharge()
                     }
                     .disabled(!m.connected || (!m.chargeActive && (problem != nil || m.outputOn || m.seqRunning)))
@@ -175,7 +175,7 @@ struct MemoryTab: View {
         let blocked = !m.connected || m.outputOn || m.memoryBusy || m.chargeActive || m.seqRunning
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Button("Read from supply") { m.readMemories() }
+                Button("Read from Supply") { m.readMemories() }
                 if m.memoryBusy { ProgressView().controlSize(.small) }
                 Spacer()
             }

@@ -50,48 +50,51 @@ struct TourStep {
     let title: String
     let text: String
     var tryIt: String?
+    /// The "Try it" changes setpoints, so it isn't offered while the output is on.
+    var needsOutputOff = false
     /// Whether the "Try it" has been done since the step began.
     var done: ((PSUModel, UIState, TourSnapshot) -> Bool)?
 }
 
 enum Tour {
     static let steps: [TourStep] = [
-        TourStep(title: "Welcome to KA3005P Control",
-                 text: "A one-minute tour of the essentials. Each step highlights a part of the app and lets you try it right there. You can skip at any time; the tour is in Settings › Help if you want it again."),
-        TourStep(spots: [.connection], title: "Connect",
-                 text: "Plug the supply in with its USB cable. The app connects by itself and shows the supply's name with a green dot.",
-                 tryIt: "Check that the dot is green. If not, pick \"USB Virtual COM\" in the port menu and click Connect.",
+        TourStep(title: "Welcome to KA3005P",
+                 text: "This tour shows the main controls in about a minute. Each step highlights one part of the window, which you can try out. You can skip the tour and take it again later from Help › Take the Tour."),
+        TourStep(spots: [.connection], title: "Connection",
+                 text: "The app connects to the supply over USB automatically. When it is connected, the supply's name is shown with a green dot.",
+                 tryIt: "Check that the dot is green. If it isn't, choose \"USB Virtual COM\" from the port menu and click Connect.",
                  done: { m, _, _ in m.connected }),
-        TourStep(spots: [.meters], title: "Live readings",
-                 text: "The measured voltage and current, about five times a second. The one in control is outlined: blue in constant voltage (CV), red when the supply is limiting the current (CC)."),
-        TourStep(spots: [.setpoints, .quick], title: "Set voltage and current",
-                 text: "Type a value and press Return or Set; nothing applies while you type. The quick buttons set common values in one click, and M1–M5 recall the supply's memories.",
-                 tryIt: "Click a quick voltage, such as 5 V, or type a current and press Return.",
+        TourStep(spots: [.meters], title: "Readings",
+                 text: "The measured output voltage and current, updated about five times a second. The value in control is outlined: blue in constant voltage (CV), red when the supply limits the current (CC)."),
+        TourStep(spots: [.setpoints, .quick], title: "Voltage and current",
+                 text: "Type a value and press Return or click Set. Values are applied only then, not while you type. The quick buttons set common values, and M1–M5 recall the supply's memories.",
+                 tryIt: "Click a quick voltage, such as 5 V.",
+                 needsOutputOff: true,
                  done: { m, _, b in m.vset != b.vset || m.iset != b.iset }),
-        TourStep(spots: [.protection, .soft], title: "Protection and soft start",
-                 text: "OVP and OCP make the supply switch off instead of regulating when the voltage or current is exceeded. Soft start ramps the voltage up gently when the output switches on; soft end ramps it down before switching off.",
-                 tryIt: "Tick Soft start or Soft end.",
+        TourStep(spots: [.protection, .soft], title: "Protection and ramps",
+                 text: "OVP and OCP switch the output off when the voltage or current limit is exceeded. Soft start raises the voltage gradually when the output switches on; soft end lowers it before the output switches off.",
+                 tryIt: "Select Soft start or Soft end.",
                  done: { m, _, b in m.softStart != b.softStart || m.softEnd != b.softEnd }),
-        TourStep(spots: [.output], title: "Switch the output on and off",
-                 text: "Set the current limit first, then click OUTPUT once whatever is connected can take those settings. ⌘. switches it off at once, and \(AppSettings.hotKeyDescription) does so even from another app. (The tour won't ask you to switch it on.)"),
+        TourStep(spots: [.output], title: "Output",
+                 text: "Set the current limit first, then click OUTPUT to switch the output on. ⌘. switches it off immediately, and \(AppSettings.hotKeyDescription) does the same from any app. This tour doesn't switch the output on."),
         TourStep(spots: [.tabs], tab: .chart, title: "Charts",
-                 text: "Voltage, current and power over time, from the last minute to the whole session. The Log & API tab can also record everything to a CSV file.",
-                 tryIt: "Pick a different time range, such as 1 min.",
+                 text: "Voltage, current and power over time. To record readings to a CSV file, choose File › Start Logging.",
+                 tryIt: "Choose a different time range, such as 1 min.",
                  done: { _, ui, b in ui.chartWindow != b.chartWindow }),
         TourStep(spots: [.tabs], tab: .sequence, title: "Sequences",
-                 text: "Run a list of steps (volts, amps, seconds, output on or off), typed in or made by the ramp generator. Loop it, and switch the output off at the end if you like."),
+                 text: "A sequence runs a list of steps, each with a voltage, current, duration and output state. Add steps by hand or with the ramp generator."),
         TourStep(spots: [.tabs], tab: .charger, title: "Battery charger",
-                 text: "Charge Li-ion/LiPo, LiFePO4 and lead-acid cells. Enter the capacity and a rate, and the currents and time limit are worked out for you. Read the checklist in the tab before your first charge."),
-        TourStep(spots: [.tabs], tab: .safety, title: "Safety limits and cut-offs",
-                 text: "Soft limits that nothing can exceed, and cut-offs on time, over-current, charge or energy. Edits take effect together when you click Apply changes.",
-                 tryIt: "Change any setting and click Apply changes.",
+                 text: "Charges Li-ion/LiPo, LiFePO4 and lead-acid batteries. Enter the capacity and a charge rate; the currents and time limit are calculated. Read the checklist in the tab before the first charge."),
+        TourStep(spots: [.tabs], tab: .safety, title: "Limits and cut-offs",
+                 text: "Soft limits cap the voltage and current that can be set. Cut-offs switch the output off after a time, on over-current, or at a charge or energy total. Changes take effect when you click Apply Changes.",
+                 tryIt: "Change a setting and click Apply Changes.",
                  done: { m, _, b in m.limits != b.limits && m.limitsDraft == nil }),
-        TourStep(spots: [.appearance], title: "Light or dark",
-                 text: "Automatic follows macOS; or keep the app light or dark.",
-                 tryIt: "Try the light and dark buttons.",
+        TourStep(spots: [.appearance], title: "Appearance",
+                 text: "Choose Automatic to follow macOS, or keep the app in Light or Dark.",
+                 tryIt: "Click the Light or Dark button.",
                  done: { m, _, b in m.appearance != b.appearance }),
-        TourStep(title: "You're all set",
-                 text: "The menu bar shows the readings, warns with ⚠︎ while the supply is current-limiting, and has quick controls. Settings (⌘,) has the menu bar, startup, shortcut and update options, and Help › KA3005P Manual explains everything in detail."),
+        TourStep(title: "Tour complete",
+                 text: "The menu bar item shows the readings and ⚠︎ while the supply limits the current; click it for quick controls. Settings (⌘,) has the menu bar, startup, shortcut and update options. Help › KA3005P Help (⌘?) describes every feature."),
     ]
 }
 
@@ -178,11 +181,15 @@ struct TourOverlay: View {
             HStack {
                 Text("\(i + 1) of \(Tour.steps.count)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if !last { Button("Skip tour") { ui.endTour() }.buttonStyle(.borderless).font(.caption) }
+                if !last { Button("Skip Tour") { ui.endTour() }.buttonStyle(.borderless).font(.caption) }
             }
             Text(step.title).font(.title3.weight(.semibold))
             Text(step.text).fixedSize(horizontal: false, vertical: true)
-            if let tryIt = step.tryIt {
+            if step.needsOutputOff, m.outputOn, !done {
+                Text("The output is on, so this step doesn't ask you to change a setpoint.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else if let tryIt = step.tryIt {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: done ? "checkmark.circle.fill" : "hand.point.right.fill")
                         .foregroundStyle(done ? Color.green : Brand.blue)
@@ -198,12 +205,12 @@ struct TourOverlay: View {
                 if i > 0 { Button("Back") { ui.go(i - 1) } }
                 Spacer()
                 if last {
-                    Button("Open the manual") {
+                    Button("Open Help") {
                         ui.endTour()
                         openWindow(id: "manual")
                     }
                 }
-                Button(last ? "Finish" : (i == 0 ? "Start the tour" : "Next")) { ui.go(i + 1) }
+                Button(last ? "Finish" : (i == 0 ? "Start Tour" : "Next")) { ui.go(i + 1) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }

@@ -140,7 +140,7 @@ final class PSUModel: ObservableObject {
             if notificationsOn { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
         }
     }
-    /// Safety tab edits not applied yet (nil = none); applied in one go with Apply changes.
+    /// Safety tab edits not applied yet (nil = none); applied in one go with Apply Changes.
     @Published var limitsDraft: Limits?
     @Published var lastTrip: String?
     @Published var message: String?

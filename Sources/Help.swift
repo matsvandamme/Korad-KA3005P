@@ -1,4 +1,4 @@
-// In-app manual (Help › KA3005P Manual). The first-run tour is in Tour.swift.
+// In-app manual (Help › KA3005P Help). The first-run tour is in Tour.swift.
 //
 // The text overlaps the README; when a feature changes, update both.
 
@@ -30,104 +30,150 @@ enum Manual {
         ManualTopic(id: "notice", title: SafetyNotice.title, symbol: "exclamationmark.triangle",
                     body: SafetyNotice.points.joined(separator: "\n\n")),
         ManualTopic(id: "start", title: "Getting started", symbol: "play.circle", body: """
-            Plug the KA3005P into your Mac with its USB cable. No driver is needed. The app finds the supply and connects; if it doesn't, pick the port at the top right of the window and click **Connect**. The port menu names each USB device: the Korad is "USB Virtual COM".
+            1. Connect the KA3005P to your Mac with its USB cable. No driver is needed.
+            2. Open KA3005P. It connects to the supply automatically, and the supply's name appears at the top left with a green dot.
+            3. If it doesn't connect, choose the port named "USB Virtual COM" at the top right and click **Connect**.
 
-            While the app is connected it owns the USB port. The command-line tool and the MCP server then go through the app, so its limits apply to them too.
+            While the app is connected it has exclusive use of the USB port. The command-line tool and the MCP server then send their commands through the app, so the app's limits also apply to them.
 
-            Closing the window keeps the app running in the menu bar. Use **Quit** in the menu bar panel to stop it.
+            Closing the window doesn't quit the app; it keeps running in the menu bar. To quit, choose **KA3005P › Quit KA3005P** or click **Quit** in the menu bar panel.
             """),
-        ManualTopic(id: "panel", title: "Front panel", symbol: "slider.horizontal.3", body: """
-            **Setpoints.** Type a voltage or current and press Return or **Set**. Nothing is applied while you type. A decimal comma works. **Max** jumps to the soft limit (for voltage only while the output is off).
+        ManualTopic(id: "panel", title: "Setting voltage and current", symbol: "slider.horizontal.3", body: """
+            **To set a value**, type it in the Voltage or Current field and press Return, or click **Set**. Nothing changes while you type. You can use a decimal point or comma.
 
-            **Quick voltage and current.** One click sets a common value.
+            **Quick buttons** set common values with one click. **Max** sets the soft limit; for voltage this only works while the output is off.
 
-            **OUTPUT.** Switches the output on or off. Set the current limit *before* switching on.
+            **To switch the output on**, set the current limit first, then click **OUTPUT** or press ⇧⌘O. To switch it off, click **OUTPUT** again or press ⌘. (Command-period).
 
-            **OVP and OCP.** With protection on, the supply switches its output off when the set voltage or current is exceeded, instead of regulating. The supply can't report these settings, so the app remembers your choice and sends it every time it connects.
+            **CV and CC.** In constant voltage (CV) the supply holds the set voltage. In constant current (CC) it limits the current and the voltage drops. The readout that is in control has a coloured outline.
 
-            **CV and CC.** In constant voltage (CV) the supply holds the voltage; in constant current (CC) it's limiting the current. The readout that's in control is outlined, and the menu bar shows ⚠︎ while it's in CC.
+            **OVP and OCP.** With over-voltage or over-current protection on, the supply switches its output off when the limit is exceeded, instead of regulating. The supply can't report these settings, so the app sends your choice each time it connects.
             """),
         ManualTopic(id: "soft", title: "Soft start and soft end", symbol: "chart.line.uptrend.xyaxis", body: """
-            **Soft start** ramps the voltage up from 0 over 0.2–60 s when the output switches on, to limit the inrush into capacitors. **Soft end** ramps it down to 0 before switching off, then puts your setpoint back.
+            **Soft start** raises the voltage from 0 to the setpoint over 0.2–60 seconds when the output switches on. Use it to limit the inrush current into capacitive loads.
 
-            Readings and cut-offs keep running during a ramp. Pressing Output during a ramp switches off at once, and so do ⌘. and the cut-offs. Changing the voltage during a soft start makes the ramp head for the new value.
+            **Soft end** lowers the voltage to 0 before the output switches off, then restores the setpoint.
 
-            Neither works with OVP, which would trip during the ramp: soft start is refused and soft end is skipped.
+            Turn them on below the OVP and OCP buttons, or in the **Supply** menu. During a ramp, readings and cut-offs continue. Clicking **OUTPUT**, pressing ⌘. or a cut-off switches the output off at once.
+
+            Neither can be used with OVP: the supply would trip during the ramp. With OVP on, soft start is refused and soft end is skipped.
             """),
         ManualTopic(id: "memories", title: "Memories", symbol: "memorychip", body: """
-            The supply stores five setpoint pairs, M1–M5. Click M1–M5 on the front panel to recall one (output off), or right-click to save the current setpoints.
+            The supply stores five voltage and current pairs, M1 to M5.
 
-            The **Memories** tab shows what each slot holds and lets you edit them. The supply can only show a memory by recalling it, so reading and saving need the output off; your setpoints are put back afterwards, and every save is read back to check it.
+            - **Recall:** click M1–M5, or choose **Supply › Recall Memory** (⌘1–⌘5). The output must be off.
+            - **Save:** right-click M1–M5 and choose **Save Current Setpoints**.
+            - **View and edit:** open the **Memories** tab and click **Read from Supply**. Edit the values and click **Save to M1**–**M5**. Every save is read back to check it.
+
+            The supply can only show a memory by recalling it, so reading and saving need the output off. Your setpoints are restored afterwards.
             """),
         ManualTopic(id: "sequence", title: "Sequences", symbol: "list.number", body: """
-            The **Sequence** tab runs a list of steps: volts, amps, seconds, and whether the output is on. Fill it by hand or with the ramp generator, which adds one step per voltage. Loop and "output off at end" are optional.
+            A sequence is a list of steps, each with a voltage, current, duration and output state.
 
-            Steps start on time to within a few hundredths of a second. Stop ends the sequence and switches the output off.
+            1. Open the **Sequence** tab.
+            2. Click **Add Step** for each step, or use the ramp generator to add one step per voltage.
+            3. Choose **Loop** and **Output off at end** if needed.
+            4. Click **Run Sequence**.
+
+            Each step starts within a few hundredths of a second of its scheduled time. **Stop** ends the sequence and switches the output off.
             """),
         ManualTopic(id: "charger", title: "Battery charger", symbol: "battery.75percent", body: """
-            The **Charger** tab charges Li-ion/LiPo, LiFePO4 and lead-acid batteries (1–12 cells) with constant current, then constant voltage, ending when the current falls below the end current.
+            The charger uses constant current, then constant voltage, and stops when the current falls below the end current. It supports Li-ion/LiPo, LiFePO4 and lead-acid, 1–12 cells in series.
 
-            **Sizing.** Enter the capacity in mAh and pick a rate: the charge current, end current and time limit are filled in. You can still change them; the battery's datasheet has the final say.
+            1. Open the **Charger** tab and choose the chemistry and number of cells.
+            2. Enter the capacity in mAh and choose a charge rate. The charge current, end current and time limit are filled in; check them against the battery's datasheet.
+            3. Read the checklist in the tab, connect the battery with the output off, and click **Start Charging**.
 
-            **Protection.** Lithium cells below 2.5 V per cell (LiFePO4 2.0 V) are refused as over-discharged. Deeply discharged cells get a gentle pre-charge first. A time limit always applies.
+            **Checks.** Lithium cells below 2.5 V per cell (LiFePO4: 2.0 V) are refused as over-discharged. Deeply discharged cells are pre-charged at a low current first. The time limit always applies.
 
-            **Storage.** Li-ion/LiPo can be charged to 3.80 V per cell for storage. A cell already above that is left alone: the supply can't discharge it.
+            **Storage.** Li-ion/LiPo can be charged to 3.80 V per cell for storage. A cell above that level is left as it is, because the supply can't discharge it.
 
-            **Not supported.** Multi-cell lithium packs aren't balanced (use a balance charger), and NiMH/NiCd need a different end-of-charge method.
+            **Not supported.** Multi-cell lithium packs aren't balanced; use a balance charger. NiMH and NiCd need a different end-of-charge method.
 
-            Never leave a charge unattended, and check the polarity before you start.
+            Stay with the battery while it charges.
             """),
-        ManualTopic(id: "safety", title: "Safety limits and cut-offs", symbol: "shield.lefthalf.filled", body: """
-            **Soft limits.** Maximum voltage and current that nothing in the app, its API or the MCP server can exceed. If the front panel goes above them, the output is switched off.
+        ManualTopic(id: "safety", title: "Limits and cut-offs", symbol: "shield.lefthalf.filled", body: """
+            **Soft limits** set a maximum voltage and current. Nothing in the app, the API or the MCP server can set a higher value. If the front panel is used to go above them, the output is switched off.
 
-            **Cut-offs.** Switch the output off after a set time, on sustained over-current, or when a charge (Ah) or energy (Wh) total is reached. Charge and energy count from the last **Reset** on the front panel.
+            **Cut-offs** switch the output off:
+            - after a set time,
+            - when the current stays above a threshold for a set time,
+            - when a charge (Ah) or energy (Wh) total is reached. Totals count from the last **Reset** below the output button.
 
-            **Applying changes.** Edits in the Safety tab take effect together when you click **Apply changes**, or press Return in a field. This keeps a half-typed value (like "0" on the way to "0.5") from cutting the output.
+            Changes in the **Safety** tab take effect when you click **Apply Changes** or press Return. **Revert** discards them.
 
-            **Emergency off.** ⌘. switches the output off at once. \(AppSettings.hotKeyDescription) does the same from any app (Settings › Startup and shortcuts).
+            To switch the output off at once from any app, press ⌃⌥⌘. (Control-Option-Command-period). You can turn this shortcut off in Settings.
             """),
-        ManualTopic(id: "menubar", title: "Menu bar and settings", symbol: "menubar.rectangle", body: """
-            The menu bar item shows the voltage and current while the output is on, ⚠︎ while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence.
+        ManualTopic(id: "logging", title: "Charts, logging and export", symbol: "chart.xyaxis.line", body: """
+            The **Chart** tab shows voltage, current and power. Choose a time range from 1 minute to the whole session.
 
-            Click it for a panel with readings, a one-minute chart, setpoints, quick buttons, memories, the charger or sequence status, and the Output button.
+            To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L) or use the **Log & API** tab. Files are saved in ~/Library/Application Support/KA3005P/logs.
 
-            **Settings** (⌘,) chooses what the menu bar shows, whether the app has a Dock icon, launch at login, the global Output Off shortcut, appearance (automatic, light or dark) and update checks.
+            To save the chart history, choose **File › Export Chart History…** (⇧⌘E).
+            """),
+        ManualTopic(id: "menubar", title: "Menu bar", symbol: "menubar.rectangle", body: """
+            While the output is on, the menu bar shows the voltage and current. You can choose watts, volts or an icon instead in Settings.
+
+            - **⚠︎** appears while the supply is limiting the current, and after a cut-off.
+            - During a charge or sequence, its progress is shown.
+
+            Click the item to open a panel with the readings, a one-minute chart, setpoints, quick buttons, memories and the **OUTPUT** button. A running charge or sequence can be stopped from the panel.
+            """),
+        ManualTopic(id: "settings", title: "Settings", symbol: "gearshape", body: """
+            Choose **KA3005P › Settings…** (⌘,) to set:
+
+            - **Appearance:** Automatic (follows macOS), Light or Dark.
+            - **Menu bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
+            - **Launch at login.**
+            - **Output off from any app** with ⌃⌥⌘.
+            - **Updates:** automatic checks, or **Check Now**.
+            """),
+        ManualTopic(id: "updates", title: "Updates", symbol: "arrow.down.circle", body: """
+            Once a day, KA3005P checks GitHub for a newer release. If there is one, it shows the release notes and asks whether to install it. You can also choose **KA3005P › Check for Updates…**.
+
+            When you click **Install Update**, the app quits, replaces itself and opens again. It won't install while the output is on.
+
+            The update check is the app's only connection outside your Mac. Turn it off in Settings.
             """),
         ManualTopic(id: "keys", title: "Keyboard shortcuts", symbol: "keyboard", body: """
-            - **⌘.** Output off, at once (skips soft end)
-            - **\(AppSettings.hotKeyDescription)** Output off from any app
-            - **⌘⇧O** Output on/off
-            - **⌘E / ⌘⇧E** Edit voltage / current
-            - **⌘1 … ⌘5** Recall M1 … M5 (output off)
-            - **⌘,** Settings
+            - ⌘. — Turn output off immediately (skips soft end)
+            - ⌃⌥⌘. — Turn output off from any app
+            - ⇧⌘O — Turn output on or off
+            - ⌥⌘V / ⌥⌘C — Set voltage / current
+            - ⌘1 to ⌘5 — Recall memory M1 to M5
+            - ⌥⌘1 to ⌥⌘6 — Show a tab
+            - ⇧⌘E — Export chart history
+            - ⌥⌘L — Start or stop logging
+            - ⌘, — Settings
+            - ⌘? — KA3005P Help
             """),
         ManualTopic(id: "scripts", title: "Scripts, MCP and API", symbol: "terminal", body: """
-            **Command line.** `ka3005p.py` controls the supply from Terminal (`status`, `set`, `on`, `off`, `watch` and more) and works as a Python library.
+            **Command line.** ka3005p.py controls the supply from Terminal (status, set, on, off, watch and more) and can be used as a Python library.
 
-            **MCP server.** `ka3005p_mcp.py` lets Claude or another MCP client read and drive the supply, run sequences and charges, and measure resistors and IV curves.
+            **MCP server.** ka3005p_mcp.py lets Claude and other MCP clients read and control the supply.
 
-            **Local API.** The app serves JSON on http://127.0.0.1:53005, reachable from this Mac only. The **Log & API** tab lists the endpoints.
+            **Local API.** The app serves JSON at http://127.0.0.1:53005, reachable only from this Mac. The **Log & API** tab lists the endpoints.
 
-            While the app runs, all three go through it, so its soft limits and cut-offs apply. See the README on GitHub for details.
+            While the app is running, all three go through it and its limits and cut-offs apply. See the README on GitHub for details.
             """),
-        ManualTopic(id: "accuracy", title: "Accuracy and limitations", symbol: "ruler", body: """
-            - The supply's current reading is 0 below about 4 mA and up to about 3 mA low below 30 mA. Low-current readings and energy totals inherit this.
-            - At a 0 V setpoint the supply still drives a few millivolts: enough for about 25 mA through a short.
-            - For lithium charging, check once with a multimeter that the terminals really sit at the charge voltage.
+        ManualTopic(id: "accuracy", title: "Accuracy", symbol: "ruler", body: """
+            - The supply's current reading shows 0 below about 4 mA and reads up to 3 mA low below 30 mA. Low-current readings and charge and energy totals are affected.
+            - At a 0 V setpoint the supply still outputs a few millivolts, enough for about 25 mA into a short circuit.
+            - The voltage setting isn't calibrated. For battery charging, check the output voltage once with a multimeter.
             """),
         ManualTopic(id: "trouble", title: "Troubleshooting", symbol: "wrench.and.screwdriver", body: """
-            **"Resource busy".** Another program has the port open. Only one connection is allowed at a time.
+            **"Resource busy."** Another program is using the port. Quit it; only one program can use the port at a time.
 
-            **The app doesn't connect.** Check the cable, then pick the "USB Virtual COM" port and click Connect.
+            **The app doesn't connect.** Check the USB cable, choose "USB Virtual COM" at the top right and click **Connect**.
 
-            **Notifications don't appear.** Turn them on in the Safety tab, then allow KA3005P in System Settings › Notifications.
+            **The front panel buttons don't respond.** The supply locks its front panel while it is controlled over USB. Click **Disconnect**; if the panel stays locked, unplug the USB cable.
 
-            **The front panel doesn't respond after using the app.** The supply locks its panel while it's controlled over USB. Disconnect in the app; if it stays locked, unplug the USB cable.
+            **No notifications.** Turn them on in the **Safety** tab, then allow KA3005P in System Settings › Notifications.
             """),
     ]
 }
 
-/// Help › KA3005P Manual.
+/// Help › KA3005P Help.
 final class ManualSelection: ObservableObject {
     @Published var topic: String? = Manual.topics.first?.id
 }
@@ -163,7 +209,12 @@ struct ManualView: View {
     }
 
     private func markdown(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        // Inline markdown only: show "- " list items as bullets.
+        let text = s.components(separatedBy: "\n")
+            .map { $0.hasPrefix("- ") ? "•  " + $0.dropFirst(2) : $0 }
+            .joined(separator: "\n")
+        return (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
     }
 }
 
@@ -205,7 +256,7 @@ struct SafetyNoticeView: View {
                 } else {
                     Button("Quit") { NSApp.terminate(nil) }
                     Spacer()
-                    Button("I understand") {
+                    Button("I Understand") {
                         s.noticeAccepted = true
                         close()
                     }

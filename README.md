@@ -53,7 +53,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
    xattr -d com.apple.quarantine /Applications/KA3005P.app
    ```
 3. **Plug in the supply.** No driver is needed. The app finds it and connects; if not, pick the port at the top right and click **Connect**.
-4. **Take the tour.** On first launch a short guided tour highlights each part of the app and lets you try it. Skip it if you like; it's in **Help › Take the Tour**, next to the full manual (**Help › KA3005P Manual**, ⌘?).
+4. **Take the tour.** On first launch a short guided tour highlights each part of the app and lets you try it. Skip it if you like; it's in **Help › Take the Tour**, next to the full manual (**Help › KA3005P Help**, ⌘?).
 
 **Requirements:** macOS 14 or later (tested on macOS 27 only; earlier versions should work but haven't been tried). Python 3 for the CLI and the MCP server, on macOS or Linux.
 
@@ -76,7 +76,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
 | **Sequence** | A list of steps (volts, amps, seconds, output on/off), filled by hand or by the ramp generator. Optional loop and "output off at end" |
 | **Charger** | CC/CV battery charging. Enter the capacity in mAh and pick a rate, and the charge current, end current and time limit are filled in (see below) |
 | **Memories** | What's stored in M1–M5, and editing them. Every save is read back to check it |
-| **Safety** | Soft max voltage and current, which nothing in the app, API or MCP can exceed, and cut-offs that switch the output off after a timer, on sustained over-current, or at an Ah or Wh total. Changes take effect together when you click **Apply changes** (or press Return in a field) |
+| **Safety** | Soft max voltage and current, which nothing in the app, API or MCP can exceed, and cut-offs that switch the output off after a timer, on sustained over-current, or at an Ah or Wh total. Changes take effect together when you click **Apply Changes** (or press Return in a field) |
 | **Log & API** | CSV logging to `~/Library/Application Support/KA3005P/logs`, chart export, and the API reference |
 
 ### Battery charger
@@ -102,10 +102,12 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 |---|---|
 | ⌘. | Output off (at once, skipping soft end) |
 | ⌃⌥⌘. | Output off from any app (Settings › Startup and shortcuts) |
-| ⌘⇧O | Output on/off |
-| ⌘E / ⌘⇧E | Edit voltage / current |
+| ⇧⌘O | Output on/off |
+| ⌥⌘V / ⌥⌘C | Set voltage / current |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
-| ⌘, / ⌘? | Settings / manual |
+| ⌥⌘1 … ⌥⌘6 | Show a tab |
+| ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
+| ⌘, / ⌘? | Settings / KA3005P Help |
 
 Choose **Automatic**, **Light** or **Dark** with the buttons at the top of the window or under **View › Appearance**. Automatic follows macOS.
 

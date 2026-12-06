@@ -34,33 +34,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 }
 
 /// The Supply menu. Switching the output *off* gets the easy shortcut (⌘., the macOS
-/// "cancel" key); switching it on needs ⌘⇧O so it can't happen by a stray keypress.
+/// "cancel" key); switching it on needs ⇧⌘O so it can't happen by a stray keypress.
 struct SupplyMenu: View {
     @ObservedObject var m: PSUModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        Button(m.connected ? "Disconnect" : "Connect") { m.connected ? m.disconnect() : m.connect() }
+            .disabled(!m.connected && m.selectedPort.isEmpty)
+        Divider()
         Button(m.outputOn ? "Turn Output Off" : "Turn Output On") { m.setOutput(!m.outputOn) }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(!m.connected)
-        Button("Output Off") { m.setOutput(false, soft: false) }  // at once, skipping any soft end
+        Button("Turn Output Off Immediately") { m.setOutput(false, soft: false) }  // skips any soft end
             .keyboardShortcut(".", modifiers: .command)
             .disabled(!m.connected)
         Divider()
-        Button("Edit Voltage") { focus(.volts) }
-            .keyboardShortcut("e", modifiers: .command)
+        Button("Set Voltage…") { focus(.volts) }
+            .keyboardShortcut("v", modifiers: [.command, .option])
             .disabled(!m.connected || m.chargeActive)
-        Button("Edit Current") { focus(.amps) }
-            .keyboardShortcut("e", modifiers: [.command, .shift])
+        Button("Set Current…") { focus(.amps) }
+            .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(!m.connected || m.chargeActive)
-        Divider()
-        ForEach(1...5, id: \.self) { n in
-            Button("Recall M\(n)") { m.recall(n) }
-                .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
-                .disabled(!m.connected || m.outputOn || m.chargeActive)
+        Menu("Recall Memory") {
+            ForEach(1...5, id: \.self) { n in
+                Button("M\(n)") { m.recall(n) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+            }
         }
+        .disabled(!m.connected || m.outputOn || m.chargeActive)
         Divider()
-        Button(m.beepOn ? "Turn Beeper Off" : "Turn Beeper On") { m.setBeep(!m.beepOn) }
+        Toggle("Over-Voltage Protection (OVP)", isOn: Binding(get: { m.ovp }, set: { m.setProtection(ovp: $0) }))
+            .disabled(!m.connected)
+        Toggle("Over-Current Protection (OCP)", isOn: Binding(get: { m.ocp }, set: { m.setProtection(ocp: $0) }))
+            .disabled(!m.connected)
+        Toggle("Soft Start", isOn: $m.softStart)
+        Toggle("Soft End", isOn: $m.softEnd)
+        Divider()
+        Toggle("Beeper", isOn: Binding(get: { m.beepOn }, set: { m.setBeep($0) }))
             .disabled(!m.connected)
     }
 
@@ -71,13 +82,53 @@ struct SupplyMenu: View {
     }
 }
 
-/// Help menu: the manual and the tour.
+/// File menu: export and logging.
+struct FileMenu: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        Button("Export Chart History…") { m.exportHistory() }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+        Button(m.logging ? "Stop Logging" : "Start Logging") { m.logging ? m.stopLogging() : m.startLogging() }
+            .keyboardShortcut("l", modifiers: [.command, .option])
+    }
+}
+
+/// View menu: the tabs and the appearance.
+struct ViewMenu: View {
+    @ObservedObject var m: PSUModel
+    @ObservedObject var ui: UIState
+    @Environment(\.openWindow) private var openWindow
+
+    private static let tabs: [(MainTab, String)] = [
+        (.chart, "Chart"), (.sequence, "Sequence"), (.charger, "Charger"),
+        (.memories, "Memories"), (.safety, "Safety"), (.log, "Log & API"),
+    ]
+
+    var body: some View {
+        ForEach(Array(Self.tabs.enumerated()), id: \.offset) { i, t in
+            Button(t.1) {
+                openWindow(id: "main")
+                ui.tab = t.0
+            }
+            .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
+        }
+        Divider()
+        Picker("Appearance", selection: $m.appearance) {
+            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+        }
+        Divider()
+    }
+}
+
+/// Help menu: help, the safety notice and the tour.
 struct HelpMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("KA3005P Manual") { openWindow(id: "manual") }
+        Button("KA3005P Help") { openWindow(id: "manual") }
             .keyboardShortcut("?", modifiers: .command)
+        Divider()
         Button("Safety Notice") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
@@ -93,18 +144,6 @@ struct HelpMenu: View {
     }
 }
 
-/// View › Appearance: Automatic / Light / Dark.
-struct AppearanceMenu: View {
-    @ObservedObject var m: PSUModel
-
-    var body: some View {
-        Picker("Appearance", selection: $m.appearance) {
-            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
-        }
-        Divider()
-    }
-}
-
 @main
 struct KA3005PApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -117,14 +156,15 @@ struct KA3005PApp: App {
         .defaultSize(width: 1040, height: 700)
         .commands {
             CommandMenu("Supply") { SupplyMenu(m: Shared.model) }
-            CommandGroup(before: .toolbar) { AppearanceMenu(m: Shared.model) }
+            CommandGroup(before: .toolbar) { ViewMenu(m: Shared.model, ui: Shared.ui) }
+            CommandGroup(after: .newItem) { FileMenu(m: Shared.model) }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { Shared.updater.check(userInitiated: true) }
             }
             CommandGroup(replacing: .help) { HelpMenu() }
         }
 
-        Window("KA3005P Manual", id: "manual") {
+        Window("KA3005P Help", id: "manual") {
             ManualView()
         }
         .defaultSize(width: 820, height: 560)

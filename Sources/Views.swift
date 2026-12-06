@@ -176,7 +176,7 @@ struct ControlPanel: View {
                         Button("M\(n)") { m.recall(n) }
                             .disabled(m.outputOn)
                             .help(m.outputOn ? "Turn the output off to recall" : "Recall M\(n) from the supply")
-                            .contextMenu { Button("Save current setpoints to M\(n)") { m.save(n) } }
+                            .contextMenu { Button("Save Current Setpoints to M\(n)") { m.save(n) } }
                     }
                 }
             }
@@ -256,6 +256,9 @@ struct Meter: View {
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 10).fill(Brand.card))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(unit == "V" ? "Measured voltage" : "Measured current")
+        .accessibilityValue("\(value) \(unit == "V" ? "volts" : "amps")\(lit ? ", in control" : "")")
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(lit ? color : .clear, lineWidth: 2))
     }
 }
@@ -549,7 +552,7 @@ struct SequenceTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                Button(m.seqRunning ? "Stop" : "Run sequence") {
+                Button(m.seqRunning ? "Stop" : "Run Sequence") {
                     if m.seqRunning { m.stopSequence(turnOff: m.seqOffAtEnd) } else { m.startSequence() }
                 }
                 .disabled(!m.connected || m.steps.isEmpty)
@@ -591,12 +594,12 @@ struct SequenceTab: View {
             .disabled(m.seqRunning)
 
             HStack {
-                Button("Add step") {
+                Button("Add Step") {
                     var s = m.steps.last ?? Step()
                     s.id = UUID()
                     m.steps.append(s)
                 }
-                Button("Clear all") { m.steps.removeAll() }
+                Button("Clear All") { m.steps.removeAll() }
                 Spacer()
                 Text("Total " + hms(m.steps.reduce(0) { $0 + $1.seconds })).monospacedDigit().foregroundStyle(.secondary)
             }
@@ -609,7 +612,7 @@ struct SequenceTab: View {
                     field("Step V", $ramp.step)
                     field("Dwell s", $ramp.dwell)
                     field("Current A", $ramp.amps)
-                    Button("Add ramp") { m.addRamp(from: ramp.from, to: ramp.to, step: ramp.step, dwell: ramp.dwell, amps: ramp.amps) }
+                    Button("Add Ramp") { m.addRamp(from: ramp.from, to: ramp.to, step: ramp.step, dwell: ramp.dwell, amps: ramp.amps) }
                 }
                 .padding(6)
             }
@@ -627,7 +630,7 @@ struct SequenceTab: View {
 
 // MARK: - Safety
 
-/// Edits go into m.limitsDraft and take effect together with Apply changes (or Return in a
+/// Edits go into m.limitsDraft and take effect together with Apply Changes (or Return in a
 /// field): a half-typed limit ("0" on the way to "0.5" for Max current) would otherwise cut
 /// the output mid-edit.
 struct SafetyTab: View {
@@ -670,7 +673,7 @@ struct SafetyTab: View {
                     Spacer()
                     Button("Revert") { m.limitsDraft = nil }
                         .disabled(m.limitsDraft == nil)
-                    Button("Apply changes", action: apply)
+                    Button("Apply Changes", action: apply)
                         .buttonStyle(.borderedProminent)
                         .disabled(m.limitsDraft == nil)
                 }
@@ -726,7 +729,7 @@ struct LogTab: View {
             GroupBox("CSV logging") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Button(m.logging ? "Stop logging" : "Start logging") {
+                        Button(m.logging ? "Stop Logging" : "Start Logging") {
                             m.logging ? m.stopLogging() : m.startLogging()
                         }
                         if let url = m.logURL {
@@ -735,11 +738,11 @@ struct LogTab: View {
                         }
                     }
                     HStack {
-                        Button("Open logs folder") {
+                        Button("Open Logs Folder") {
                             try? FileManager.default.createDirectory(at: PSUModel.logDirectory, withIntermediateDirectories: true)
                             NSWorkspace.shared.open(PSUModel.logDirectory)
                         }
-                        Button("Export chart history…") { m.exportHistory() }
+                        Button("Export Chart History…") { m.exportHistory() }
                     }
                     Caption("One row per reading: time, setpoints, volts, amps, watts, mode, Ah and Wh. Saved in ~/Library/Application Support/KA3005P/logs.")
                 }

@@ -174,7 +174,7 @@ struct AppearancePicker: View {
     var body: some View {
         Picker("Appearance", selection: $m.appearance) {
             ForEach(Appearance.allCases) { a in
-                Image(systemName: a.symbol).help(a.label).tag(a)
+                Image(systemName: a.symbol).help(a.label).accessibilityLabel(a.label).tag(a)
             }
         }
         .pickerStyle(.segmented)

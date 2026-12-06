@@ -196,6 +196,7 @@ struct Sparkline: View {
         }
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
+        .accessibilityHidden(true)
         .background(RoundedRectangle(cornerRadius: 4).fill(Brand.card))
     }
 }

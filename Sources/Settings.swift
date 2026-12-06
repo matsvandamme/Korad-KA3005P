@@ -186,7 +186,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Check for updates automatically", isOn: $s.checkForUpdates)
                 HStack {
-                    Button("Check now") { updater.check(userInitiated: true) }
+                    Button("Check Now") { updater.check(userInitiated: true) }
                         .disabled(updater.busy)
                     if updater.busy { ProgressView().controlSize(.small) }
                     Spacer()
@@ -201,8 +201,8 @@ struct SettingsView: View {
 
             Section("Help") {
                 HStack {
-                    Button("Open the manual") { openWindow(id: "manual") }
-                    Button("Take the tour again") {
+                    Button("Open Help") { openWindow(id: "manual") }
+                    Button("Take the Tour") {
                         openWindow(id: "main")
                         NSApp.activate(ignoringOtherApps: true)
                         Shared.ui.startTour()
