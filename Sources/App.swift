@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -8,6 +9,7 @@ enum Shared {
     static let ui = UIState()
     static let updater = Updater()
     static let webhooks = Webhooks()
+    static let menuState = MenuState(model)
     static let api: APIServer = {
         let api = APIServer(model: model)
         api.start()
@@ -34,10 +36,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
+/// What the menus show. The model publishes every reading (~6 a second); a menu that observed
+/// it directly was rebuilt each time, which made an open submenu flicker. This only publishes
+/// when something the menus display has changed.
+final class MenuState: ObservableObject {
+    struct Snapshot: Equatable {
+        var connected = false, canConnect = false, outputOn = false, chargeActive = false
+        var ovp = false, ocp = false, softStart = false, softEnd = false, beepOn = false
+        var logging = false
+        var appearance = Appearance.auto
+    }
+
+    @Published private(set) var snapshot = Snapshot()
+    private var watch: AnyCancellable?
+
+    init(_ m: PSUModel) {
+        snapshot = Self.take(m)
+        // objectWillChange fires before the change; read the model on the next turn of the run loop.
+        watch = m.objectWillChange.receive(on: RunLoop.main).sink { [weak self, weak m] _ in
+            guard let self, let m else { return }
+            let now = Self.take(m)
+            if now != self.snapshot { self.snapshot = now }
+        }
+    }
+
+    private static func take(_ m: PSUModel) -> Snapshot {
+        Snapshot(connected: m.connected, canConnect: !m.selectedPort.isEmpty, outputOn: m.outputOn,
+                 chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
+                 beepOn: m.beepOn, logging: m.logging, appearance: m.appearance)
+    }
+}
+
 /// The Supply menu. Switching the output *off* gets the easy shortcut (⌘., the macOS
 /// "cancel" key); switching it on needs ⇧⌘O so it can't happen by a stray keypress.
 struct SupplyMenu: View {
-    @ObservedObject var m: PSUModel
+    @ObservedObject var menu: MenuState
+    private var m: PSUModel { Shared.model }
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -69,8 +103,8 @@ struct SupplyMenu: View {
             .disabled(!m.connected)
         Toggle("Over-Current Protection (OCP)", isOn: Binding(get: { m.ocp }, set: { m.setProtection(ocp: $0) }))
             .disabled(!m.connected)
-        Toggle("Soft Start", isOn: $m.softStart)
-        Toggle("Soft End", isOn: $m.softEnd)
+        Toggle("Soft Start", isOn: Binding(get: { m.softStart }, set: { m.softStart = $0 }))
+        Toggle("Soft End", isOn: Binding(get: { m.softEnd }, set: { m.softEnd = $0 }))
         Divider()
         Toggle("Beeper", isOn: Binding(get: { m.beepOn }, set: { m.setBeep($0) }))
             .disabled(!m.connected)
@@ -85,7 +119,8 @@ struct SupplyMenu: View {
 
 /// File menu: export and logging.
 struct FileMenu: View {
-    @ObservedObject var m: PSUModel
+    @ObservedObject var menu: MenuState
+    private var m: PSUModel { Shared.model }
 
     var body: some View {
         Button("Export Chart History…") { m.exportHistory() }
@@ -97,8 +132,9 @@ struct FileMenu: View {
 
 /// View menu: the tabs and the appearance.
 struct ViewMenu: View {
-    @ObservedObject var m: PSUModel
+    @ObservedObject var menu: MenuState
     @ObservedObject var ui: UIState
+    private var m: PSUModel { Shared.model }
     @Environment(\.openWindow) private var openWindow
 
     private static let tabs: [(MainTab, String)] = [
@@ -115,7 +151,7 @@ struct ViewMenu: View {
             .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
         }
         Divider()
-        Picker("Appearance", selection: $m.appearance) {
+        Picker("Appearance", selection: Binding(get: { m.appearance }, set: { m.appearance = $0 })) {
             ForEach(Appearance.allCases) { Text($0.label).tag($0) }
         }
         Divider()
@@ -156,9 +192,9 @@ struct KA3005PApp: App {
         }
         .defaultSize(width: 1040, height: 700)
         .commands {
-            CommandMenu("Supply") { SupplyMenu(m: Shared.model) }
-            CommandGroup(before: .toolbar) { ViewMenu(m: Shared.model, ui: Shared.ui) }
-            CommandGroup(after: .newItem) { FileMenu(m: Shared.model) }
+            CommandMenu("Supply") { SupplyMenu(menu: Shared.menuState) }
+            CommandGroup(before: .toolbar) { ViewMenu(menu: Shared.menuState, ui: Shared.ui) }
+            CommandGroup(after: .newItem) { FileMenu(menu: Shared.menuState) }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { Shared.updater.check(userInitiated: true) }
             }
