@@ -53,6 +53,7 @@ final class Updater: ObservableObject {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("KA3005P/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 15
+        req.cachePolicy = .reloadIgnoringLocalCacheData  // GitHub allows 60 s caching; a check must be fresh
         URLSession.shared.dataTask(with: req) { data, _, error in
             let result: Result<Release, Error> = Result {
                 if let error { throw error }
