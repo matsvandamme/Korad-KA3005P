@@ -8,13 +8,15 @@ struct MenuLabel: View {
     @ObservedObject var s: AppSettings
 
     var body: some View {
-        // Menu bar items are drawn monochrome, so the warning is a glyph, not a colour.
+        // Menu bar items are drawn monochrome, so the warning is a glyph, not a colour. A plain
+        // Image or a plain Text only: a Text with an embedded Image draws nothing there.
         let warn = (m.outputOn && !m.cv) || m.lastTrip != nil
-        let prefix = warn ? Text(Image(systemName: "exclamationmark.triangle.fill")) + Text(" ") : Text("")
         if let text = labelText {
-            (prefix + Text(text)).monospacedDigit()
+            Text((warn ? "⚠︎ " : "") + text).monospacedDigit()
+        } else if warn {
+            Image(systemName: "exclamationmark.triangle.fill")
         } else {
-            prefix + Text(Image(systemName: m.outputOn ? "bolt.fill" : (m.connected ? "bolt" : "bolt.slash")))
+            Image(systemName: m.outputOn ? "bolt.fill" : (m.connected ? "bolt" : "bolt.slash"))
         }
     }
 
