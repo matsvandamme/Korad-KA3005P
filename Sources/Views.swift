@@ -28,7 +28,7 @@ struct ContentView: View {
                     SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }
                     ChargerTab(m: m).tabItem { Text("Charger") }
                     MemoryTab(m: m).padding(12).tabItem { Text("Memories") }
-                    SafetyTab(m: m).tabItem { Text("Safety") }
+                    SafetyTab(m: m).tabItem { Text(m.limitsDraft == nil ? "Safety" : "Safety •") }
                     LogTab(m: m).padding(12).tabItem { Text("Log & API") }
                 }
                 .padding(10)
@@ -294,18 +294,15 @@ final class NumberFieldText: ObservableObject {
 /// emptied field) back to the bound value, so a value could never be replaced.
 ///
 /// `live`: the value follows every valid keystroke (sequence steps, so Run uses what's
-/// on screen). Otherwise it's committed on Return, when the field loses focus or when you
-/// switch to another app, which keeps a half-typed safety limit ("0" on the way to "0.5")
-/// from taking effect while you type. With a `unit`, it's shown after the field, followed by
-/// an Apply button while a value is pending (its space is always reserved, so nothing shifts).
-/// Invalid entries (or ones outside `range`) show red; pending (valid, not yet committed) ones orange.
+/// on screen). Otherwise it's committed on Return or when the field loses focus.
+/// `submit` runs after Return. Invalid entries (or ones outside `range`) show red; pending (valid, not yet committed) ones orange.
 struct NumberField: View {
     let value: Binding<Double>
     var digits = 3
     var live = false
     var width: CGFloat = 70
     var range: ClosedRange<Double>?
-    var unit: String?
+    var submit: (() -> Void)?
     @StateObject private var editing = NumberFieldText()
     @FocusState private var focused: Bool
 
@@ -333,37 +330,21 @@ struct NumberField: View {
             })
         let invalid = editing.text.map { parse($0) == nil } ?? false
         let pending = !live && !invalid && editing.text.map { parse($0) != value.wrappedValue } == true
-        let field = TextField("", text: text)
+        TextField("", text: text)
             .textFieldStyle(.roundedBorder)
             .frame(width: width)
             .foregroundStyle(invalid ? Color.red : (pending ? Color.orange : Color.primary))
-            .help(pending ? "Press Return or click Apply" : range.map { String(format: "%g – %g", $0.lowerBound, $0.upperBound) } ?? "")
+            .help(pending ? "Press Return to apply" : range.map { String(format: "%g – %g", $0.lowerBound, $0.upperBound) } ?? "")
             .focused($focused)
-            .onSubmit(commit)
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-            // Switching to another app keeps the field focused, so a typed value would otherwise
-            // sit there unapplied while you think it's set.
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-                if focused { commit() }
+            .onSubmit {
+                commit()
+                submit?()
             }
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
             // Changed from elsewhere (clamped limit, ramp, deleted step): show the new value.
             .onChange(of: value.wrappedValue) { _, new in
                 if let t = editing.text, parse(t) != new, live || !focused { editing.text = nil }
             }
-        if let unit {
-            HStack(spacing: 4) {
-                field
-                Text(unit).foregroundStyle(.secondary)
-                if !live {
-                    Button("Apply", action: commit)
-                        .controlSize(.small)
-                        .opacity(pending ? 1 : 0)
-                        .disabled(!pending)
-                }
-            }
-        } else {
-            field
-        }
     }
 }
 
@@ -601,14 +582,20 @@ struct SequenceTab: View {
 
 // MARK: - Safety
 
+/// Edits go into m.limitsDraft and take effect together with Apply changes (or Return in a
+/// field): a half-typed limit ("0" on the way to "0.5" for Max current) would otherwise cut
+/// the output mid-edit.
 struct SafetyTab: View {
     @ObservedObject var m: PSUModel
 
     var body: some View {
+        // Editing a value back to what's applied clears the draft again.
+        let l = Binding<Limits>(get: { m.limitsDraft ?? m.limits },
+                                set: { m.limitsDraft = $0 == m.limits ? nil : $0 })
         Form {
             Section {
-                LabeledContent("Max voltage") { unitField($m.limits.maxVolts, "V") }
-                LabeledContent("Max current") { unitField($m.limits.maxAmps, "A") }
+                LabeledContent("Max voltage") { unitField(l.maxVolts, "V") }
+                LabeledContent("Max current") { unitField(l.maxAmps, "A") }
             } header: {
                 Text("Soft limits")
             } footer: {
@@ -617,17 +604,31 @@ struct SafetyTab: View {
             }
 
             Section {
-                cutoff("Timer", $m.limits.timerOn) { Text("after"); unitField($m.limits.timerMinutes, "min") }
-                cutoff("Over-current", $m.limits.tripOn) {
-                    Text("≥"); unitField($m.limits.tripAmps, "A"); Text("for"); unitField($m.limits.tripSeconds, "s")
+                cutoff("Timer", l.timerOn) { Text("after"); unitField(l.timerMinutes, "min") }
+                cutoff("Over-current", l.tripOn) {
+                    Text("≥"); unitField(l.tripAmps, "A"); Text("for"); unitField(l.tripSeconds, "s")
                 }
-                cutoff("Charge", $m.limits.ahOn) { Text("≥"); unitField($m.limits.ahLimit, "Ah") }
-                cutoff("Energy", $m.limits.whOn) { Text("≥"); unitField($m.limits.whLimit, "Wh") }
+                cutoff("Charge", l.ahOn) { Text("≥"); unitField(l.ahLimit, "Ah") }
+                cutoff("Energy", l.whOn) { Text("≥"); unitField(l.whLimit, "Wh") }
             } header: {
                 Text("Automatic cut-offs")
             } footer: {
                 Text("When one triggers, the output is switched off and a notification is shown. Charge and energy count from the last Reset on the front panel.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Text(m.limitsDraft == nil ? "All changes applied" : "You have changes that aren't applied yet")
+                        .font(.callout)
+                        .foregroundStyle(m.limitsDraft == nil ? Color.secondary : Color.orange)
+                    Spacer()
+                    Button("Revert") { m.limitsDraft = nil }
+                        .disabled(m.limitsDraft == nil)
+                    Button("Apply changes", action: apply)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(m.limitsDraft == nil)
+                }
             }
 
             Section("Notifications") {
@@ -648,8 +649,17 @@ struct SafetyTab: View {
         .formStyle(.grouped)
     }
 
+    private func apply() {
+        guard let d = m.limitsDraft else { return }
+        m.limits = d  // clamped to the hardware range by Limits.clamped()
+        m.limitsDraft = nil
+    }
+
     private func unitField(_ value: Binding<Double>, _ unit: String) -> some View {
-        NumberField(value: value, unit: unit)
+        HStack(spacing: 4) {
+            NumberField(value: value, live: true, submit: apply)
+            Text(unit).foregroundStyle(.secondary)
+        }
     }
 
     private func cutoff<Content: View>(_ title: String, _ on: Binding<Bool>, @ViewBuilder _ content: () -> Content) -> some View {
