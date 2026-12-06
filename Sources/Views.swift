@@ -28,7 +28,7 @@ struct ContentView: View {
                     SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }
                     ChargerTab(m: m).tabItem { Text("Charger") }
                     MemoryTab(m: m).padding(12).tabItem { Text("Memories") }
-                    SafetyTab(m: m).tabItem { Text(m.limitsDraft == nil ? "Safety" : "Safety •") }
+                    SafetyTab(m: m).tabItem { Text("Safety") }
                     LogTab(m: m).padding(12).tabItem { Text("Log & API") }
                 }
                 .padding(10)
