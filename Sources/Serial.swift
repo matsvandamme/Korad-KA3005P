@@ -185,5 +185,4 @@ final class KA3005P {
     func setOCP(_ on: Bool) throws { try send(on ? "OCP1" : "OCP0") }
     func recall(_ slot: Int) throws { try send("RCL\(slot)") }
     func save(_ slot: Int) throws { try send("SAV\(slot)") }
-    func setBeep(_ on: Bool) throws { try send(on ? "BEEP1" : "BEEP0") }
 }

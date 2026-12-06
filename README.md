@@ -33,7 +33,7 @@
 
 | | |
 |---|---|
-| **Control** | Live readouts, setpoints, quick voltages and currents, M1–M5 memories with an editor, OVP/OCP, beeper |
+| **Control** | Live readouts, setpoints, quick voltages and currents, M1–M5 memories with an editor, OVP/OCP |
 | **Gentle switching** | Soft start and soft end: the voltage ramps up or down over 0.2–60 s |
 | **Automation** | Step sequences with a ramp generator, CSV logging, live V/I/P charts |
 | **Battery charging** | CC/CV for Li-ion/LiPo, LiFePO4 and lead-acid, sized from the capacity |
@@ -64,7 +64,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works. **Max** jumps to the soft limit; for voltage only while the output is off.
 - **Quick voltage and current** buttons set common values in one click.
 - **Memories**: click M1–M5 to recall (output off), right-click to save.
-- **OVP, OCP and the beeper** (Supply › Turn Beeper On/Off): the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: OVP off, OCP off, beeper on). A change made on the front panel is overwritten when the app connects.
+- **OVP and OCP**: the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: both off). A change made on the front panel is overwritten when the app connects.
 - **Soft start** ramps the voltage up from 0 when the output switches on, to limit the inrush into capacitors. **Soft end** ramps it down to 0 before switching off, then puts the setpoint back. Readings and cut-offs keep running during a ramp. Pressing Output again switches off at once, and so do ⌘. and the cut-offs. Neither works with OVP, which would trip during the ramp: soft start is refused and soft end is skipped.
 - Closing the window keeps the app running in the menu bar. Use **Quit** in the menu bar panel to stop it.
 
@@ -164,7 +164,7 @@ Assistants started from the Dock may not find `python3` on their PATH; use its f
 | Tools | Needs the app? |
 |---|---|
 | `get_status`, `set_voltage`, `set_current`, `set_output`, `set_protection`, `recall_memory` | No |
-| `get_history`, `get_statistics`, `run_sequence`, `stop_sequence`, `read_memories`, `write_memory`, `set_beep`, `start_charge`, `stop_charge`, `measure_resistance`, `trace_iv` | Yes |
+| `get_history`, `get_statistics`, `run_sequence`, `stop_sequence`, `read_memories`, `write_memory`, `start_charge`, `stop_charge`, `measure_resistance`, `trace_iv` | Yes |
 
 - **Sequences and charges** return immediately; follow them with `get_status`.
 - **`measure_resistance` and `trace_iv`** need an explicit power limit, which is never exceeded. They switch the output on themselves, then always switch it off and restore the setpoints afterwards.
@@ -201,7 +201,6 @@ curl -X POST -H 'Content-Type: application/json' -d '{"volts": 5, "amps": 0.5}' 
 | `POST /output` | `{"on": true}` (soft start applies when switching on, off is immediate; `"soft": true/false` overrides) |
 | `POST /protection` | `{"ovp": true, "ocp": false}` (either or both) |
 | `POST /recall`, `POST /save` | `{"slot": 1}` |
-| `POST /beep` | `{"on": false}` |
 | `GET /memories`, `POST /memories/read` | (read needs the output off) |
 | `POST /memory` | `{"slot": 5, "volts": 5, "amps": 0.5}` (output off) |
 | `POST /sequence/run` | `{"steps": [{"volts": 5, "amps": 0.5, "seconds": 10}], "loop": false, "output_off_at_end": true}` |

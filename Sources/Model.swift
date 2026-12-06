@@ -71,12 +71,10 @@ final class PSUModel: ObservableObject {
     @Published var iout = 0.0
     @Published var outputOn = false
     @Published var cv = true
-    // The supply can't report OVP, OCP or the beeper (STATUS bit 4 is documented as the
-    // beeper but stays put through BEEP0/BEEP1 on a KA3005P V2.0). So the app keeps the
-    // last choice and sends it on every connect: what's shown is then what the supply has.
+    // The supply can't report OVP or OCP, so the app keeps the last choice and sends it on
+    // every connect: what's shown is then what the supply has.
     @Published var ovp: Bool { didSet { UserDefaults.standard.set(ovp, forKey: "ovp") } }
     @Published var ocp: Bool { didSet { UserDefaults.standard.set(ocp, forKey: "ocp") } }
-    @Published var beepOn: Bool { didSet { UserDefaults.standard.set(beepOn, forKey: "beep") } }
 
     // Soft start / soft end: ramp the voltage up when the output is switched on, and down
     // before it's switched off
@@ -190,7 +188,6 @@ final class PSUModel: ObservableObject {
         // Factory settings until the user picks something.
         ovp = d.object(forKey: "ovp") as? Bool ?? false
         ocp = d.object(forKey: "ocp") as? Bool ?? false
-        beepOn = d.object(forKey: "beep") as? Bool ?? true
         softStart = d.bool(forKey: "softStart")
         softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
         // KA3005P_APPEARANCE=light|dark overrides the saved choice (screenshots, testing).
@@ -252,7 +249,7 @@ final class PSUModel: ObservableObject {
 
     private func open(_ path: String) {
         connecting = true
-        let (ovp, ocp, beep) = (self.ovp, self.ocp, beepOn)
+        let (ovp, ocp) = (self.ovp, self.ocp)
         queue.async {
             do {
                 let dev = try KA3005P(path: path)
@@ -261,7 +258,6 @@ final class PSUModel: ObservableObject {
                 // Unreadable settings: apply the remembered ones so the display is true.
                 try dev.setOVP(ovp)
                 try dev.setOCP(ocp)
-                try dev.setBeep(beep)
                 let r = try dev.readAll()
                 self.psu = dev
                 DispatchQueue.main.async {
@@ -472,16 +468,6 @@ final class PSUModel: ObservableObject {
         })
     }
 
-    func setBeep(_ on: Bool, done: Done? = nil) {
-        guard connected else { reject("Not connected", done); return }
-        run({ dev in
-            try dev.setBeep(on)
-            return try dev.measure()
-        }, done: { err in
-            if err == nil { self.beepOn = on }
-            done?(err)
-        })
-    }
 
     func setProtection(ovp: Bool? = nil, ocp: Bool? = nil, done: Done? = nil) {
         guard connected else { reject("Not connected", done); return }
@@ -844,7 +830,6 @@ final class PSUModel: ObservableObject {
             "limits": ["max_volts": limits.maxVolts, "max_amps": limits.maxAmps],
             "sequence": ["running": seqRunning, "step": seqIndex.map { ($0 + 1) as Any } ?? NSNull(), "steps": steps.count],
             "last_trip": lastTrip ?? NSNull(),
-            "beep": beepOn,
             "soft_start": ["on": softStart, "seconds": softStartSeconds],
             "soft_end": ["on": softEnd, "seconds": softEndSeconds],
             "ramp": ramp.map { ["direction": $0.up ? "up" : "down", "to_volts": $0.up ? $0.to : 0,

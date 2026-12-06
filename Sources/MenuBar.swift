@@ -158,10 +158,10 @@ struct MenuPanel: View {
             HStack(spacing: 6) {
                 Text("Set").foregroundStyle(.secondary)
                 NumberField(value: Binding(get: { m.vset }, set: { m.apply(volts: $0) }), digits: 2, width: 64,
-                            commitOnBlur: false)
+                            commitOnBlur: false, label: "Voltage setpoint")
                 Text("V").foregroundStyle(.secondary)
                 NumberField(value: Binding(get: { m.iset }, set: { m.apply(amps: $0) }), digits: 3, width: 64,
-                            commitOnBlur: false)
+                            commitOnBlur: false, label: "Current setpoint")
                 Text("A").foregroundStyle(.secondary)
                 Spacer()
             }

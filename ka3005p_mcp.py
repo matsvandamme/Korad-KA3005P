@@ -23,7 +23,7 @@ from ka3005p import DEFAULT_PORT, KA3005P, AppClient, app_status  # noqa: E402
 # A plain SIGTERM would skip the finally blocks that switch the output off.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit("terminated"))
 
-SERVER_INFO = {"name": "ka3005p", "version": "1.2.1"}
+SERVER_INFO = {"name": "ka3005p", "version": "1.3.0"}
 INSTRUCTIONS = (
     "Controls a Korad KA3005P bench power supply (0-30 V, 0-5 A, one channel). "
     "Call get_status before changing anything. Set the current limit before raising the voltage, "
@@ -134,11 +134,6 @@ TOOLS += [
             "volts": {"type": "number", "minimum": 0, "maximum": 30},
             "amps": {"type": "number", "minimum": 0, "maximum": 5}},
             "required": ["slot", "volts", "amps"]},
-    },
-    {
-        "name": "set_beep",
-        "description": "Turn the front-panel beeper on or off." + APP_NOTE,
-        "inputSchema": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]},
     },
     {
         "name": "start_charge",
@@ -340,8 +335,6 @@ def call_app_tool(name, a):
         return psu.call("POST", "/memories/read", {})
     if name == "write_memory":
         return psu.call("POST", "/memory", {"slot": int(a["slot"]), "volts": float(a["volts"]), "amps": float(a["amps"])})
-    if name == "set_beep":
-        return psu.call("POST", "/beep", {"on": bool(a["on"])})
     if name == "start_charge":
         body = {k: a[k] for k in ("chemistry", "cells", "amps", "end_amps", "max_hours")}
         body["float"] = bool(a.get("float", False))

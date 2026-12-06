@@ -186,9 +186,6 @@ final class APIServer {
             m.seqLoop = json["loop"] as? Bool ?? false
             m.seqOffAtEnd = json["output_off_at_end"] as? Bool ?? true
             if let err = m.startSequence() { reply(409, ["error": err]) } else { reply(200, m.statusDict()) }
-        case ("POST", "/beep"):
-            guard let on = json["on"] as? Bool else { return bad("Give on: true/false") }
-            m.setBeep(on, done: respond)
         case ("GET", "/memories"):
             reply(200, m.memoriesDict())
         case ("POST", "/memories/read"):
@@ -215,7 +212,7 @@ final class APIServer {
         case ("POST", "/charge/stop"):
             m.stopCharge(done: respond)
         case (_, "/status"), (_, "/history"), (_, "/set"), (_, "/output"), (_, "/protection"),
-             (_, "/recall"), (_, "/save"), (_, "/sequence/stop"), (_, "/sequence/run"), (_, "/beep"),
+             (_, "/recall"), (_, "/save"), (_, "/sequence/stop"), (_, "/sequence/run"),
              (_, "/memories"), (_, "/memories/read"), (_, "/memory"), (_, "/charge/start"), (_, "/charge/stop"):
             reply(405, ["error": "Wrong method for \(req.path)"])
         default:

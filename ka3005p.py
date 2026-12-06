@@ -153,7 +153,6 @@ class KA3005P:
         s = self.query("STATUS?", 1)[0]
         return {
             "mode": "CV" if s & 0x01 else "CC",
-            "beep": bool(s & 0x10),
             "locked": not s & 0x20,
             "output": bool(s & 0x40),
             "raw": s,

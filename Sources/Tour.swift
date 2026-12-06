@@ -194,7 +194,12 @@ struct TourOverlay: View {
             HStack {
                 Text("\(i + 1) of \(Tour.steps.count)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if !last { Button("Skip Tour") { ui.endTour() }.buttonStyle(.borderless).font(.caption) }
+                if !last {
+                    Button("Skip Tour") { ui.endTour() }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .keyboardShortcut(.cancelAction)  // Esc
+                }
             }
             Text(step.title).font(.title3.weight(.semibold))
             Text(step.text).fixedSize(horizontal: false, vertical: true)

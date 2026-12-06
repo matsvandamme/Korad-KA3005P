@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 final class MenuState: ObservableObject {
     struct Snapshot: Equatable {
         var connected = false, canConnect = false, outputOn = false, chargeActive = false
-        var ovp = false, ocp = false, softStart = false, softEnd = false, beepOn = false
+        var ovp = false, ocp = false, softStart = false, softEnd = false
         var logging = false
         var appearance = Appearance.auto
     }
@@ -90,7 +90,7 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, canConnect: !m.selectedPort.isEmpty, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 beepOn: m.beepOn, logging: m.logging, appearance: m.appearance)
+                 logging: m.logging, appearance: m.appearance)
     }
 }
 
@@ -131,9 +131,6 @@ struct SupplyMenu: View {
             .disabled(!m.connected)
         Toggle("Soft Start", isOn: Binding(get: { m.softStart }, set: { m.softStart = $0 }))
         Toggle("Soft End", isOn: Binding(get: { m.softEnd }, set: { m.softEnd = $0 }))
-        Divider()
-        Toggle("Beeper", isOn: Binding(get: { m.beepOn }, set: { m.setBeep($0) }))
-            .disabled(!m.connected)
     }
 
     private func focus(_ field: SetpointField) {

@@ -15,6 +15,7 @@ struct ContentView: View {
     @ObservedObject var ui: UIState
     @ObservedObject var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,7 +44,7 @@ struct ContentView: View {
         .overlayPreferenceValue(TourAnchors.self) { anchors in
             TourOverlay(m: m, ui: ui, anchors: anchors)
         }
-        .animation(.easeInOut(duration: 0.2), value: ui.tourStep)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: ui.tourStep)
         .onAppear {
             Shared.openWindow = openWindow
             // KA3005P_TOUR_STEP=n opens the tour at step n (screenshots, testing).
@@ -194,14 +195,16 @@ struct ControlPanel: View {
                 Toggle("Soft start", isOn: $m.softStart)
                     .help("When the output switches on, ramp the voltage up from 0 instead of jumping, " +
                           "to limit the inrush into capacitors. Not usable with OVP on.")
-                NumberField(value: $m.softStartSeconds, digits: 1, live: true, width: 44, range: PSUModel.rampSeconds)
+                NumberField(value: $m.softStartSeconds, digits: 1, live: true, width: 44, range: PSUModel.rampSeconds,
+                            label: "Soft start duration, seconds")
                     .disabled(!m.softStart)
                 Text("s").foregroundStyle(.secondary)
                 Spacer()
                 Toggle("Soft end", isOn: $m.softEnd)
                     .help("When the output is switched off, ramp the voltage down to 0 first, then switch off " +
                           "and put the setpoint back. Skipped with OVP on, by ⌘. and by cut-offs.")
-                NumberField(value: $m.softEndSeconds, digits: 1, live: true, width: 44, range: PSUModel.rampSeconds)
+                NumberField(value: $m.softEndSeconds, digits: 1, live: true, width: 44, range: PSUModel.rampSeconds,
+                            label: "Soft end duration, seconds")
                     .disabled(!m.softEnd)
                 Text("s").foregroundStyle(.secondary)
             }
@@ -248,6 +251,7 @@ struct Meter: View {
     let unit: String
     let lit: Bool
     let color: Color
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -257,7 +261,8 @@ struct Meter: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 10).fill(Brand.card))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        // Increase Contrast: a clearly visible card edge.
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(contrast == .increased ? 0.6 : 0.08), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(unit == "V" ? "Measured voltage" : "Measured current")
         .accessibilityValue("\(value) \(unit == "V" ? "volts" : "amps")\(lit ? ", in control" : "")")
@@ -298,6 +303,7 @@ struct SetpointRow: View {
         GridRow {
             Text(label)
             TextField(placeholder, text: text)
+                .accessibilityLabel("\(label) setpoint")
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 70)
                 .focused(focus, equals: field)
@@ -350,6 +356,9 @@ struct NumberField: View {
     /// False: only Return applies; clicking away discards the typed value (the menu bar panel,
     /// where a setpoint shouldn't change just because the panel closed).
     var commitOnBlur = true
+    /// What VoiceOver calls the field, e.g. "Step 2 volts": the visible label is often a column
+    /// header or a separate Text, which VoiceOver doesn't connect to the field.
+    var label: String?
     @StateObject private var editing = NumberFieldText()
     @FocusState private var focused: Bool
 
@@ -380,6 +389,7 @@ struct NumberField: View {
         TextField("", text: text)
             .textFieldStyle(.roundedBorder)
             .frame(width: width)
+            .accessibilityLabel(label ?? "")
             .foregroundStyle(invalid ? Color.red : (pending ? Color.orange : Color.primary))
             .help(pending ? "Press Return to apply" : range.map { String(format: "%g – %g", $0.lowerBound, $0.upperBound) } ?? "")
             .focused($focused)
@@ -583,12 +593,17 @@ struct SequenceTab: View {
                             Text(m.seqIndex == idx ? "▶ \(idx + 1)" : "\(idx + 1)")
                                 .monospacedDigit()
                                 .foregroundStyle(m.seqIndex == idx ? Color.accentColor : Color.secondary)
-                            NumberField(value: $step.volts, digits: 2, live: true)
-                            NumberField(value: $step.amps, digits: 3, live: true)
-                            NumberField(value: $step.seconds, digits: 2, live: true)
+                            NumberField(value: $step.volts, digits: 2, live: true, label: "Step \(idx + 1) volts")
+                            NumberField(value: $step.amps, digits: 3, live: true, label: "Step \(idx + 1) amps")
+                            NumberField(value: $step.seconds, digits: 2, live: true, label: "Step \(idx + 1) seconds")
                             Toggle("", isOn: $step.output).labelsHidden()
-                            Button { m.steps.removeAll { $0.id == step.id } } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Step \(idx + 1) output on")
+                            Button { m.steps.removeAll { $0.id == step.id } } label: {
+                                Image(systemName: "trash").frame(width: 22, height: 22).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Delete step \(idx + 1)")
+                            .help("Delete step \(idx + 1)")
                         }
                         .textFieldStyle(.roundedBorder)
                     }
@@ -627,7 +642,7 @@ struct SequenceTab: View {
     private func field(_ label: String, _ value: Binding<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Caption(label)
-            NumberField(value: value, live: true)
+            NumberField(value: value, live: true, label: "Ramp " + label)
         }
     }
 }
@@ -646,8 +661,8 @@ struct SafetyTab: View {
                                 set: { m.limitsDraft = $0 == m.limits ? nil : $0 })
         Form {
             Section {
-                LabeledContent("Max voltage") { unitField(l.maxVolts, "V") }
-                LabeledContent("Max current") { unitField(l.maxAmps, "A") }
+                LabeledContent("Max voltage") { unitField(l.maxVolts, "V", label: "Maximum voltage, volts") }
+                LabeledContent("Max current") { unitField(l.maxAmps, "A", label: "Maximum current, amps") }
             } header: {
                 Text("Soft limits")
             } footer: {
@@ -656,12 +671,13 @@ struct SafetyTab: View {
             }
 
             Section {
-                cutoff("Timer", l.timerOn) { Text("after"); unitField(l.timerMinutes, "min") }
+                cutoff("Timer", l.timerOn) { Text("after"); unitField(l.timerMinutes, "min", label: "Timer cut-off, minutes") }
                 cutoff("Over-current", l.tripOn) {
-                    Text("≥"); unitField(l.tripAmps, "A"); Text("for"); unitField(l.tripSeconds, "s")
+                    Text("≥"); unitField(l.tripAmps, "A", label: "Over-current threshold, amps")
+                    Text("for"); unitField(l.tripSeconds, "s", label: "Over-current duration, seconds")
                 }
-                cutoff("Charge", l.ahOn) { Text("≥"); unitField(l.ahLimit, "Ah", digits: 4) }
-                cutoff("Energy", l.whOn) { Text("≥"); unitField(l.whLimit, "Wh", digits: 4) }
+                cutoff("Charge", l.ahOn) { Text("≥"); unitField(l.ahLimit, "Ah", digits: 4, label: "Charge cut-off, amp-hours") }
+                cutoff("Energy", l.whOn) { Text("≥"); unitField(l.whLimit, "Wh", digits: 4, label: "Energy cut-off, watt-hours") }
             } header: {
                 Text("Automatic cut-offs")
             } footer: {
@@ -707,9 +723,9 @@ struct SafetyTab: View {
         m.limitsDraft = nil
     }
 
-    private func unitField(_ value: Binding<Double>, _ unit: String, digits: Int = 3) -> some View {
+    private func unitField(_ value: Binding<Double>, _ unit: String, digits: Int = 3, label: String) -> some View {
         HStack(spacing: 4) {
-            NumberField(value: value, digits: digits, live: true, width: digits > 3 ? 84 : 70, submit: apply)
+            NumberField(value: value, digits: digits, live: true, width: digits > 3 ? 84 : 70, submit: apply, label: label)
             Text(unit).foregroundStyle(.secondary)
         }
     }

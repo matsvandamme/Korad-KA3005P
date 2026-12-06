@@ -195,8 +195,8 @@ struct MemoryTab: View {
                         Text(m.memories[i].map { String(format: "%.2f V  %.3f A", $0.volts, $0.amps) } ?? "—")
                             .monospacedDigit()
                             .frame(width: 130, alignment: .leading)
-                        NumberField(value: $form.volts[i], digits: 2, live: true)
-                        NumberField(value: $form.amps[i], digits: 3, live: true)
+                        NumberField(value: $form.volts[i], digits: 2, live: true, label: "M\(i + 1) volts")
+                        NumberField(value: $form.amps[i], digits: 3, live: true, label: "M\(i + 1) amps")
                         Button("Save to M\(i + 1)") { m.writeMemory(i + 1, volts: form.volts[i], amps: form.amps[i]) }
                         Button("Recall") { m.recall(i + 1) }
                     }
