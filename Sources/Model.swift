@@ -763,6 +763,9 @@ final class PSUModel: ObservableObject {
         let s = steps[i]
         seqIndex = i
         seqStepStarted = nil  // set once the step's commands have gone out
+        // ...but timed from when they were sent: they and the read-back take ~0.45 s, which
+        // would otherwise be added to every step.
+        let began = Date()
         if !s.output && outputOn { expectingOff = true }
         run({ dev in
             try dev.setCurrent(s.amps)
@@ -772,7 +775,12 @@ final class PSUModel: ObservableObject {
             return try dev.readAll()
         }, done: { err in
             guard self.seqRunning, self.seqIndex == i else { return }
-            if let err { self.stopSequence(turnOff: false); self.message = "Sequence stopped: \(err)" } else { self.seqStepStarted = Date() }
+            if let err { self.stopSequence(turnOff: false); self.message = "Sequence stopped: \(err)"; return }
+            self.seqStepStarted = began
+            // Readings come every ~0.15 s; this ends the step on time rather than at the next one.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, began.addingTimeInterval(s.seconds).timeIntervalSinceNow)) {
+                self.advanceSequence(Date())
+            }
         })
     }
 

@@ -294,8 +294,9 @@ final class NumberFieldText: ObservableObject {
 /// emptied field) back to the bound value, so a value could never be replaced.
 ///
 /// `live`: the value follows every valid keystroke (sequence steps, so Run uses what's
-/// on screen). Otherwise it's committed on Return or when the field loses focus, which
-/// keeps a half-typed safety limit ("0" on the way to "0.5") from ever taking effect.
+/// on screen). Otherwise it's committed on Return, when the field loses focus or when you
+/// switch to another app, which keeps a half-typed safety limit ("0" on the way to "0.5")
+/// from taking effect while you type.
 /// Invalid entries (or ones outside `range`) show red; pending (valid, not yet committed) ones orange.
 struct NumberField: View {
     let value: Binding<Double>
@@ -334,10 +335,26 @@ struct NumberField: View {
             .textFieldStyle(.roundedBorder)
             .frame(width: width)
             .foregroundStyle(invalid ? Color.red : (pending ? Color.orange : Color.primary))
+            // Not yet applied: an outline and a ↩ inside the field, so nothing around it moves.
+            .overlay {
+                if pending {
+                    RoundedRectangle(cornerRadius: 5).stroke(Color.orange, lineWidth: 1.5)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if pending {
+                    Image(systemName: "return").font(.caption).foregroundStyle(.orange).padding(.trailing, 5)
+                }
+            }
             .help(pending ? "Press Return to apply" : range.map { String(format: "%g – %g", $0.lowerBound, $0.upperBound) } ?? "")
             .focused($focused)
             .onSubmit(commit)
             .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            // Switching to another app keeps the field focused, so a typed value would otherwise
+            // sit there unapplied while you think it's set.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                if focused { commit() }
+            }
             // Changed from elsewhere (clamped limit, ramp, deleted step): show the new value.
             .onChange(of: value.wrappedValue) { _, new in
                 if let t = editing.text, parse(t) != new, live || !focused { editing.text = nil }
