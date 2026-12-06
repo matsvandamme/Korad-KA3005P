@@ -5,7 +5,7 @@
 import SwiftUI
 
 /// The main window's tabs, so the tour can switch to the one it's showing.
-enum MainTab: Hashable {
+enum MainTab: String, Hashable {
     case chart, sequence, charger, memories, safety, log
 }
 
@@ -52,6 +52,8 @@ struct TourStep {
     var tryIt: String?
     /// The "Try it" changes setpoints, so it isn't offered while the output is on.
     var needsOutputOff = false
+    /// Shows the "Show in menu bar" switch (Apple: let people decide whether to show it).
+    var menuBarChoice = false
     /// Whether the "Try it" has been done since the step began.
     var done: ((PSUModel, UIState, TourSnapshot) -> Bool)?
 }
@@ -76,7 +78,7 @@ enum Tour {
                  tryIt: "Select Soft start or Soft end.",
                  done: { m, _, b in m.softStart != b.softStart || m.softEnd != b.softEnd }),
         TourStep(spots: [.output], title: "Output",
-                 text: "Set the current limit first, then click OUTPUT to switch the output on. ⌘. switches it off immediately, and \(AppSettings.hotKeyDescription) does the same from any app. This tour doesn't switch the output on."),
+                 text: "Set the current limit first, then click OUTPUT to switch the output on. ⌘. switches it off immediately. This tour doesn't switch the output on."),
         TourStep(spots: [.tabs], tab: .chart, title: "Charts",
                  text: "Voltage, current and power over time. To record readings to a CSV file, choose File › Start Logging.",
                  tryIt: "Choose a different time range, such as 1 min.",
@@ -93,15 +95,26 @@ enum Tour {
                  text: "Choose Automatic to follow macOS, or keep the app in Light or Dark.",
                  tryIt: "Click the Light or Dark button.",
                  done: { m, _, b in m.appearance != b.appearance }),
+        TourStep(title: "Menu bar",
+                 text: "KA3005P can show the voltage and current in the menu bar, with quick controls when you click it, and ⚠︎ when the supply limits the current unexpectedly. You can change this later in Settings.",
+                 menuBarChoice: true),
         TourStep(title: "Tour complete",
-                 text: "The menu bar item shows the readings and ⚠︎ while the supply limits the current; click it for quick controls. Settings (⌘,) has the menu bar, startup, shortcut and update options. Help › KA3005P Help (⌘?) describes every feature."),
+                 text: "Settings (⌘,) has the menu bar, startup, update and webhook options. Help › KA3005P Help (⌘?) describes every feature, and Help › Take the Tour shows this tour again."),
     ]
 }
 
 /// Window UI state shared with the tour: the selected tab, the chart range and the tour step.
 final class UIState: ObservableObject {
-    @Published var tab = MainTab.chart
-    @Published var chartWindow = ChartWindow.m5
+    // Restored at launch ("restore the previous state when your app restarts").
+    @Published var tab: MainTab { didSet { UserDefaults.standard.set(tab.rawValue, forKey: "tab") } }
+    @Published var chartWindow: ChartWindow { didSet { UserDefaults.standard.set(chartWindow.rawValue, forKey: "chartWindow") } }
+
+    init() {
+        let d = UserDefaults.standard
+        tab = d.string(forKey: "tab").flatMap(MainTab.init(rawValue:)) ?? .chart
+        chartWindow = d.string(forKey: "chartWindow").flatMap(ChartWindow.init(rawValue:)) ?? .m5
+    }
+
     @Published private(set) var tourStep: Int?
     /// Help › Safety Notice (it also shows by itself until it's been accepted).
     @Published var showNotice = false
@@ -160,7 +173,7 @@ struct TourOverlay: View {
                         .onTapGesture {}
                     if let hole {
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(Brand.blue, lineWidth: 2)
+                            .stroke(Brand.accent, lineWidth: 2)
                             .frame(width: hole.width, height: hole.height)
                             .offset(x: hole.minX, y: hole.minY)
                             .allowsHitTesting(false)
@@ -185,6 +198,13 @@ struct TourOverlay: View {
             }
             Text(step.title).font(.title3.weight(.semibold))
             Text(step.text).fixedSize(horizontal: false, vertical: true)
+            if step.menuBarChoice {
+                Toggle("Show KA3005P in the menu bar", isOn: Binding(get: { Shared.settings.showMenuBarItem }, set: { on in
+                    Shared.settings.showMenuBarItem = on
+                    if !on { Shared.settings.menuBarOnly = false }  // the app would be unreachable
+                }))
+                .toggleStyle(.switch)
+            }
             if step.needsOutputOff, m.outputOn, !done {
                 Text("The output is on, so this step doesn't ask you to change a setpoint.")
                     .font(.callout)
@@ -192,14 +212,14 @@ struct TourOverlay: View {
             } else if let tryIt = step.tryIt {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: done ? "checkmark.circle.fill" : "hand.point.right.fill")
-                        .foregroundStyle(done ? Color.green : Brand.blue)
+                        .foregroundStyle(done ? Color.green : Brand.accent)
                     Text(done ? "Done. " + tryIt : "Try it: " + tryIt)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.callout)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Brand.blue.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Brand.accent.opacity(0.1)))
             }
             HStack {
                 if i > 0 { Button("Back") { ui.go(i - 1) } }

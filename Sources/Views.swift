@@ -14,6 +14,7 @@ struct ContentView: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var ui: UIState
     @ObservedObject var settings: AppSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,6 +45,7 @@ struct ContentView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: ui.tourStep)
         .onAppear {
+            Shared.openWindow = openWindow
             // KA3005P_TOUR_STEP=n opens the tour at step n (screenshots, testing).
             if let n = ProcessInfo.processInfo.environment["KA3005P_TOUR_STEP"].flatMap(Int.init) {
                 ui.go(n)
@@ -60,7 +62,7 @@ struct ContentView: View {
             }
             .interactiveDismissDisabled(!settings.noticeAccepted)
         }
-        .tint(Brand.blue)
+        .tint(Brand.accent)
     }
 }
 
@@ -115,7 +117,7 @@ struct ControlPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 8) {
-                Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: Brand.blue)
+                Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: Brand.accent)
                 Meter(value: String(format: "%5.3f", m.iout), unit: "A", lit: m.outputOn && !m.cv, color: Brand.current)
                 HStack {
                     Text(String(format: "%.2f W", m.power)).monospacedDigit()
@@ -272,7 +274,7 @@ struct ModeBadge: View {
                 .font(.caption.bold())
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Brand.blue : Brand.current).opacity(0.25))
+                .background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Brand.accent : Brand.current).opacity(0.25))
         }
     }
 }
@@ -455,7 +457,9 @@ enum ChartWindow: String, CaseIterable, Identifiable {
 }
 
 final class ChartPrefs: ObservableObject {
-    @Published var showPower = true
+    @Published var showPower = UserDefaults.standard.object(forKey: "showPower") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showPower, forKey: "showPower") }
+    }
 }
 
 struct ChartTab: View {
@@ -477,7 +481,7 @@ struct ChartTab: View {
                 Spacer()
                 Button("Clear") { m.clearHistory() }
             }
-            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.blue)
+            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent)
             SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current)
             if prefs.showPower {
                 SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power)

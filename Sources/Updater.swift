@@ -24,6 +24,9 @@ final class Updater: ObservableObject {
     }
 
     @Published private(set) var busy = false
+    /// Found by the automatic check; shown in the app menu and the menu bar panel, not as a
+    /// window at launch ("avoid showing an alert when your app starts").
+    @Published private(set) var available: Release?
     @Published private(set) var statusLine = "" {
         didSet { if testRun { fputs("updater: \(statusLine)\n", stderr) } }
     }
@@ -78,8 +81,8 @@ final class Updater: ObservableObject {
             }
             statusLine = "Version \(r.version) is available"
             if testRun { return install(r) }
-            if !userInitiated, d.string(forKey: "skippedVersion") == r.version { return }
-            offer(r)
+            if userInitiated { return offer(r) }
+            if d.string(forKey: "skippedVersion") != r.version { available = r }
         }
     }
 
@@ -113,12 +116,19 @@ final class Updater: ObservableObject {
     // NSAlert.runModal returned "Install" at once here without showing anything (seen on
     // macOS 27 with this SwiftUI app), which installed an update unasked. So the prompt is an
     // ordinary window that only acts on a click, and Install has no Return shortcut.
+    /// "Update to x.y.z…" in the app menu or panel.
+    func offerAvailable() {
+        if let r = available { offer(r) } else { check(userInitiated: true) }
+    }
+
     private func offer(_ r: Release) {
         UpdateWindow.show(title: "Software Update", UpdatePromptView(release: r, current: currentVersion) { choice in
             UpdateWindow.close()
             switch choice {
             case .install: self.install(r)
-            case .skip: self.d.set(r.version, forKey: "skippedVersion")
+            case .skip:
+                self.d.set(r.version, forKey: "skippedVersion")
+                self.available = nil
             case .later: break
             }
         })
@@ -235,7 +245,7 @@ enum UpdateWindow {
         let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = title
         w.isReleasedWhenClosed = false
-        w.contentViewController = NSHostingController(rootView: view.tint(Brand.blue))
+        w.contentViewController = NSHostingController(rootView: view.tint(Brand.accent))
         w.center()
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)

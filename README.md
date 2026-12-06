@@ -39,7 +39,7 @@
 | **Battery charging** | CC/CV for Li-ion/LiPo, LiFePO4 and lead-acid, sized from the capacity |
 | **Safety** | Soft limits that nothing can exceed, and cut-offs on time, over-current, Ah and Wh |
 | **Menu bar** | Live readout with a ⚠︎ while current-limiting, charge and sequence progress, and a panel with a mini chart, setpoints, quick buttons and memories |
-| **Integrations** | One-click MCP setup for Claude Code, Codex, Claude Desktop, Cursor and VS Code; webhooks for Slack, Discord, ntfy and Home Assistant; Python CLI and library; local HTTP API; a global Output Off shortcut |
+| **Integrations** | One-click MCP setup for Claude Code, Codex, Claude Desktop, Cursor and VS Code; webhooks for Slack, Discord, ntfy and Home Assistant; Python CLI and library; local HTTP API |
 | **Help and updates** | A guided tour on first launch, a built-in manual, and in-app updates from GitHub releases |
 | **Look** | Light, dark or automatic (follows macOS) |
 
@@ -94,16 +94,14 @@ Read the checklist in the tab before your first charge.
 
 The menu bar shows the voltage and current while the output is on (or watts, volts or just an icon), **⚠︎** while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence. Click it for a panel with the readings, a one-minute chart, setpoints (applied on Return), quick voltage and current buttons, memories, the running charge or sequence with a Stop button, and the Output button.
 
-**Settings** (⌘,) chooses what the menu bar shows, can hide the menu bar item or the Dock icon (not both), starts the app at login, and turns the global Output Off shortcut and the update check on or off.
+**Settings** (⌘,) chooses what the menu bar shows, can hide the menu bar item or the Dock icon (not both), starts the app at login, turns the update check on or off, and sets up a webhook.
 
 ### Keyboard and appearance
 
 | Shortcut | Action |
 |---|---|
 | ⌘. | Output off (at once, skipping soft end) |
-| ⌃⌥⌘. | Output off from any app (Settings › Startup and shortcuts) |
 | ⇧⌘O | Output on/off |
-| ⌥⌘V / ⌥⌘C | Set voltage / current |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
 | ⌥⌘1 … ⌥⌘6 | Show a tab |
 | ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
@@ -113,7 +111,7 @@ Choose **Automatic**, **Light** or **Dark** with the buttons at the top of the w
 
 ### Updates
 
-Once a day the app asks GitHub (`api.github.com`) whether a newer release exists. Apart from a webhook you set up yourself, that is its only connection outside your Mac; you can turn it off in Settings or check by hand with **KA3005P › Check for Updates…**. When there is one, it asks before installing. It downloads only from this repository's releases, checks that the app inside has the right bundle ID and version, and never installs while the output is on. The app isn't signed by Apple, so that bundle ID and version check is all it can verify.
+Once a day the app asks GitHub (`api.github.com`) whether a newer release exists. Apart from a webhook you set up yourself, that is its only connection outside your Mac; you can turn it off in Settings or check by hand with **KA3005P › Check for Updates…**. When there is one, the KA3005P menu and the menu bar panel show **Update to** followed by the version number; choose it to read the release notes and install. It downloads only from this repository's releases, checks that the app inside has the right bundle ID and version, and never installs while the output is on. The app isn't signed by Apple, so that bundle ID and version check is all it can verify.
 
 ## Command line and Python
 

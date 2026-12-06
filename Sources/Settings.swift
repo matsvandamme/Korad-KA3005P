@@ -1,6 +1,5 @@
-// App preferences (menu bar, startup, global hotkey, updates) and the Settings window.
+// App preferences (menu bar, startup, updates) and the Settings window.
 
-import Carbon
 import ServiceManagement
 import SwiftUI
 
@@ -31,25 +30,16 @@ final class AppSettings: ObservableObject {
             applyActivationPolicy()
         }
     }
-    @Published var hotKeyOn: Bool {
-        didSet {
-            d.set(hotKeyOn, forKey: "hotKey")
-            applyHotKey()
-        }
-    }
     @Published var checkForUpdates: Bool { didSet { d.set(checkForUpdates, forKey: "checkForUpdates") } }
     @Published var welcomeShown: Bool { didSet { d.set(welcomeShown, forKey: "welcomeShown") } }
     /// The safety notice has been acknowledged (shown before anything else until it is).
     @Published var noticeAccepted: Bool { didSet { d.set(noticeAccepted, forKey: "safetyNoticeAccepted") } }
     @Published var loginItemStatus = ""
 
-    private var hotKey: GlobalHotKey?
-
     init() {
         menuLabel = d.string(forKey: "menuLabel").flatMap(MenuLabelMode.init(rawValue:)) ?? .voltsAmps
         showMenuBarItem = d.object(forKey: "showMenuBarItem") as? Bool ?? true
         menuBarOnly = d.bool(forKey: "menuBarOnly")
-        hotKeyOn = d.object(forKey: "hotKey") as? Bool ?? true
         checkForUpdates = d.object(forKey: "checkForUpdates") as? Bool ?? true
         welcomeShown = d.bool(forKey: "welcomeShown")
         noticeAccepted = d.bool(forKey: "safetyNoticeAccepted")
@@ -59,28 +49,10 @@ final class AppSettings: ObservableObject {
     /// Called once the app has launched (didSet doesn't run for the values set in init).
     func applyAll() {
         applyActivationPolicy()
-        applyHotKey()
     }
 
     func applyActivationPolicy() {
         NSApp.setActivationPolicy(menuBarOnly && showMenuBarItem ? .accessory : .regular)
-    }
-
-    // MARK: Global hotkey
-
-    static let hotKeyDescription = "⌃⌥⌘."
-
-    private func applyHotKey() {
-        if hotKeyOn, hotKey == nil {
-            // ⌃⌥⌘. — works while another app is in front; no Accessibility permission needed.
-            hotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_Period), modifiers: UInt32(controlKey | optionKey | cmdKey)) {
-                let m = Shared.model
-                guard m.connected else { return }
-                m.setOutput(false, soft: false)
-            }
-        } else if !hotKeyOn {
-            hotKey = nil
-        }
     }
 
     // MARK: Launch at login
@@ -105,33 +77,6 @@ final class AppSettings: ObservableObject {
         default: loginItemStatus = ""
         }
         objectWillChange.send()
-    }
-}
-
-/// A system-wide keyboard shortcut (Carbon hotkey: no Accessibility permission needed).
-final class GlobalHotKey {
-    private var ref: EventHotKeyRef?
-    private var handler: EventHandlerRef?
-    private let action: () -> Void
-
-    init?(keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
-        self.action = action
-        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let me = Unmanaged.passUnretained(self).toOpaque()
-        let installed = InstallEventHandler(GetApplicationEventTarget(), { _, _, user in
-            guard let user else { return noErr }
-            let hk = Unmanaged<GlobalHotKey>.fromOpaque(user).takeUnretainedValue()
-            DispatchQueue.main.async { hk.action() }
-            return noErr
-        }, 1, &type, me, &handler)
-        let id = EventHotKeyID(signature: OSType(0x4B41_4F46), id: 1)  // "KAOF"
-        let registered = RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
-        guard installed == noErr, registered == noErr else { return nil }
-    }
-
-    deinit {
-        if let ref { UnregisterEventHotKey(ref) }
-        if let handler { RemoveEventHandler(handler) }
     }
 }
 
@@ -166,7 +111,7 @@ struct SettingsView: View {
             } header: {
                 Text("Menu bar")
             } footer: {
-                Text("A ⚠︎ appears in the menu bar while the supply is current-limiting or after a cut-off. Charging and sequences show their progress there. Menu bar only needs the menu bar item: it's how you open the window.")
+                Text("A ⚠︎ appears in the menu bar while the supply is current-limiting (except during a charge) or after a cut-off. Charging and sequences show their progress there. Menu bar only needs the menu bar item: it's how you open the window.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -175,12 +120,8 @@ struct SettingsView: View {
                 if !s.loginItemStatus.isEmpty {
                     Text(s.loginItemStatus).font(.caption).foregroundStyle(.orange)
                 }
-                Toggle("Output off from any app with \(AppSettings.hotKeyDescription)", isOn: $s.hotKeyOn)
             } header: {
-                Text("Startup and shortcuts")
-            } footer: {
-                Text("\(AppSettings.hotKeyDescription) switches the output off at once, even while another app is in front.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Startup")
             }
 
             Section {
@@ -200,21 +141,10 @@ struct SettingsView: View {
             }
 
             WebhookSettings(w: Shared.webhooks)
-
-            Section("Help") {
-                HStack {
-                    Button("Open Help") { openWindow(id: "manual") }
-                    Button("Take the Tour") {
-                        openWindow(id: "main")
-                        NSApp.activate(ignoringOtherApps: true)
-                        Shared.ui.startTour()
-                    }
-                }
-            }
         }
         .formStyle(.grouped)
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
-        .tint(Brand.blue)
+        .tint(Brand.accent)
     }
 }

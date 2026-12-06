@@ -6,18 +6,23 @@ import SwiftUI
 struct MenuLabel: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var s: AppSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         // Menu bar items are drawn monochrome, so the warning is a glyph, not a colour. A plain
         // Image or a plain Text only: a Text with an embedded Image draws nothing there.
-        let warn = (m.outputOn && !m.cv) || m.lastTrip != nil
-        if let text = labelText {
-            Text((warn ? "⚠︎ " : "") + text).monospacedDigit()
-        } else if warn {
-            Image(systemName: "exclamationmark.triangle.fill")
-        } else {
-            Image(systemName: m.outputOn ? "bolt.fill" : (m.connected ? "bolt" : "bolt.slash"))
+        // Current limiting is expected while charging (the CC phase), so it isn't a warning then.
+        let warn = (m.outputOn && !m.cv && !m.chargeActive) || m.lastTrip != nil
+        Group {
+            if let text = labelText {
+                Text((warn ? "⚠︎ " : "") + text).monospacedDigit()
+            } else if warn {
+                Image(systemName: "exclamationmark.triangle.fill")
+            } else {
+                Image(systemName: m.outputOn ? "bolt.fill" : (m.connected ? "bolt" : "bolt.slash"))
+            }
         }
+        .onAppear { Shared.openWindow = openWindow }
     }
 
     private var labelText: String? {
@@ -45,6 +50,7 @@ struct MenuLabel: View {
 
 struct MenuPanel: View {
     @ObservedObject var m: PSUModel
+    @ObservedObject var updater: Updater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -66,7 +72,7 @@ struct MenuPanel: View {
 
             let recent = m.chartData(window: 60, points: 120)
             VStack(spacing: 4) {
-                Sparkline(data: recent, value: \.v, color: Brand.blue)
+                Sparkline(data: recent, value: \.v, color: Brand.accent)
                 Sparkline(data: recent, value: \.i, color: Brand.current)
             }
             .frame(height: 64)
@@ -95,10 +101,13 @@ struct MenuPanel: View {
 
             Divider()
             HStack(spacing: 4) {
-                Text("Version \(Shared.updater.currentVersion)").foregroundStyle(.secondary)
+                Text("Version \(updater.currentVersion)").foregroundStyle(.secondary)
                 Text("·").foregroundStyle(.secondary)
-                Button("Check for Updates…") { Shared.updater.check(userInitiated: true) }
-                    .buttonStyle(.link)
+                if let r = updater.available {
+                    Button("Update to \(r.version)…") { updater.offerAvailable() }.buttonStyle(.link)
+                } else {
+                    Button("Check for Updates…") { updater.check(userInitiated: true) }.buttonStyle(.link)
+                }
             }
             .font(.caption)
             HStack {
@@ -113,7 +122,7 @@ struct MenuPanel: View {
         }
         .padding(14)
         .frame(width: 320)
-        .tint(Brand.blue)
+        .tint(Brand.accent)
     }
 
     /// The charge or sequence in progress, with a Stop button.
@@ -140,7 +149,7 @@ struct MenuPanel: View {
             Button("Stop", action: stop)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Brand.blue.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Brand.accent.opacity(0.12)))
     }
 
     /// Setpoints (applied on Return), quick buttons and memories.

@@ -49,6 +49,8 @@ fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # The CLI and MCP server ship inside the app, so "Add" in the Log & API tab can point at them.
 cp ka3005p.py ka3005p_mcp.py "$APP/Contents/Resources/"
+# Shown by the standard About window.
+cp Resources/Credits.html "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

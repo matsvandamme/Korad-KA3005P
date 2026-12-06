@@ -21,14 +21,16 @@ enum SafetyNotice {
         "**Battery charging carries a risk of fire.** Never leave a charge unattended, check the polarity, follow the battery's datasheet, and don't charge damaged, swollen or deeply discharged cells. Multi-cell lithium packs need a balance charger.",
         "**Readings are not calibrated.** Currents below about 30 mA read a few mA low, and the voltage setting isn't exact. Check critical values with a calibrated meter.",
         "**Scripts and AI assistants (CLI, API, MCP) can switch the output on.** Keep the app open while they drive the supply so its limits apply, and only connect loads that can take the settings they may use.",
-        "**This software is provided as is, without warranty of any kind** (MIT License). Korad is a trademark of its owner; this project isn't affiliated with or endorsed by Korad.",
     ]
+    /// Kept out of the first-run notice (Apple: no licensing details in onboarding); shown in
+    /// the manual, the About window (Resources/Credits.html) and the README.
+    static let legal = "KA3005P is provided as is, without warranty of any kind, under the MIT License. Korad is a trademark of its owner; this project isn't affiliated with or endorsed by Korad."
 }
 
 enum Manual {
     static let topics: [ManualTopic] = [
         ManualTopic(id: "notice", title: SafetyNotice.title, symbol: "exclamationmark.triangle",
-                    body: SafetyNotice.points.joined(separator: "\n\n")),
+                    body: (SafetyNotice.points + [SafetyNotice.legal]).joined(separator: "\n\n")),
         ManualTopic(id: "start", title: "Getting started", symbol: "play.circle", body: """
             1. Connect the KA3005P to your Mac with its USB cable. No driver is needed.
             2. Open KA3005P. It connects to the supply automatically, and the supply's name appears at the top left with a green dot.
@@ -61,7 +63,7 @@ enum Manual {
         ManualTopic(id: "memories", title: "Memories", symbol: "memorychip", body: """
             The supply stores five voltage and current pairs, M1 to M5.
 
-            - **Recall:** click M1–M5, or choose **Supply › Recall Memory** (⌘1–⌘5). The output must be off.
+            - **Recall:** click M1–M5, or choose **Supply › Recall M1**–**M5** (⌘1–⌘5). The output must be off.
             - **Save:** right-click M1–M5 and choose **Save Current Setpoints**.
             - **View and edit:** open the **Memories** tab and click **Read from Supply**. Edit the values and click **Save to M1**–**M5**. Every save is read back to check it.
 
@@ -101,8 +103,6 @@ enum Manual {
             - when a charge (Ah) or energy (Wh) total is reached. Totals count from the last **Reset** below the output button.
 
             Changes in the **Safety** tab take effect when you click **Apply Changes** or press Return. **Revert** discards them.
-
-            To switch the output off at once from any app, press ⌃⌥⌘. (Control-Option-Command-period). You can turn this shortcut off in Settings.
             """),
         ManualTopic(id: "logging", title: "Charts, logging and export", symbol: "chart.xyaxis.line", body: """
             The **Chart** tab shows voltage, current and power. Choose a time range from 1 minute to the whole session.
@@ -114,7 +114,7 @@ enum Manual {
         ManualTopic(id: "menubar", title: "Menu bar", symbol: "menubar.rectangle", body: """
             While the output is on, the menu bar shows the voltage and current. You can choose watts, volts or an icon instead in Settings.
 
-            - **⚠︎** appears while the supply is limiting the current, and after a cut-off.
+            - **⚠︎** appears while the supply is limiting the current (except during a charge, where that's expected), and after a cut-off.
             - During a charge or sequence, its progress is shown.
 
             Click the item to open a panel with the readings, a one-minute chart, setpoints, quick buttons, memories and the **OUTPUT** button. A running charge or sequence can be stopped from the panel.
@@ -125,11 +125,10 @@ enum Manual {
             - **Appearance:** Automatic (follows macOS), Light or Dark.
             - **Menu bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
             - **Launch at login.**
-            - **Output off from any app** with ⌃⌥⌘.
             - **Updates:** automatic checks, or **Check Now**.
             """),
         ManualTopic(id: "updates", title: "Updates", symbol: "arrow.down.circle", body: """
-            Once a day, KA3005P checks GitHub for a newer release. If there is one, it shows the release notes and asks whether to install it. You can also choose **KA3005P › Check for Updates…**.
+            Once a day, KA3005P checks GitHub for a newer release. If there is one, the KA3005P menu and the menu bar panel show **Update to** followed by the version number. Choose it to read the release notes and install. You can also choose **KA3005P › Check for Updates…** at any time.
 
             When you click **Install Update**, the app quits, replaces itself and opens again. It won't install while the output is on.
 
@@ -137,9 +136,7 @@ enum Manual {
             """),
         ManualTopic(id: "keys", title: "Keyboard shortcuts", symbol: "keyboard", body: """
             - ⌘. — Turn output off immediately (skips soft end)
-            - ⌃⌥⌘. — Turn output off from any app
             - ⇧⌘O — Turn output on or off
-            - ⌥⌘V / ⌥⌘C — Set voltage / current
             - ⌘1 to ⌘5 — Recall memory M1 to M5
             - ⌥⌘1 to ⌥⌘6 — Show a tab
             - ⇧⌘E — Export chart history
@@ -202,7 +199,7 @@ struct ManualView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Label(t.title, systemImage: t.symbol)
                             .font(.title2.weight(.semibold))
-                            .foregroundStyle(Brand.blue)
+                            .foregroundStyle(Brand.accent)
                         ForEach(Array(t.body.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, para in
                             Text(markdown(para)).fixedSize(horizontal: false, vertical: true)
                         }
@@ -214,7 +211,7 @@ struct ManualView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 480)
-        .tint(Brand.blue)
+        .tint(Brand.accent)
     }
 
     private func markdown(_ s: String) -> AttributedString {
@@ -276,6 +273,6 @@ struct SafetyNoticeView: View {
         }
         .padding(22)
         .frame(width: 560, height: 600)
-        .tint(Brand.blue)
+        .tint(Brand.accent)
     }
 }

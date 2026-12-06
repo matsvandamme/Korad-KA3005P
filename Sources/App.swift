@@ -10,6 +10,14 @@ enum Shared {
     static let updater = Updater()
     static let webhooks = Webhooks()
     static let menuState = MenuState(model)
+
+    /// SwiftUI's openWindow, captured from a view (the AppDelegate has no environment).
+    static var openWindow: OpenWindowAction?
+
+    static func openMainWindow() {
+        openWindow?(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
     static let api: APIServer = {
         let api = APIServer(model: model)
         api.start()
@@ -28,6 +36,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     // Keep running in the menu bar when the window is closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // Opening the app again (Finder, Spotlight, the Dock) with no window open shows the main
+    // window. Needed in menu-bar-only mode: macOS may hide the menu bar item when space is short.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { Shared.openMainWindow() }
+        return true
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let off = NSMenuItem(title: "Turn Output Off Immediately", action: #selector(outputOffNow), keyEquivalent: "")
+        off.target = self
+        off.isEnabled = Shared.model.connected
+        menu.addItem(off)
+        return menu
+    }
+
+    @objc private func outputOffNow() { Shared.model.setOutput(false, soft: false) }
 
     // Show banners even while the app is in front.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -86,18 +113,17 @@ struct SupplyMenu: View {
             .disabled(!m.connected)
         Divider()
         Button("Set Voltage…") { focus(.volts) }
-            .keyboardShortcut("v", modifiers: [.command, .option])
             .disabled(!m.connected || m.chargeActive)
         Button("Set Current…") { focus(.amps) }
-            .keyboardShortcut("c", modifiers: [.command, .option])
             .disabled(!m.connected || m.chargeActive)
-        Menu("Recall Memory") {
-            ForEach(1...5, id: \.self) { n in
-                Button("M\(n)") { m.recall(n) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
-            }
+        Divider()
+        // Not a submenu: SwiftUI doesn't disable items inside a submenu in the menu bar, and an
+        // unavailable command has to look unavailable.
+        ForEach(1...5, id: \.self) { n in
+            Button("Recall M\(n)") { m.recall(n) }
+                .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                .disabled(!m.connected || m.outputOn || m.chargeActive)
         }
-        .disabled(!m.connected || m.outputOn || m.chargeActive)
         Divider()
         Toggle("Over-Voltage Protection (OVP)", isOn: Binding(get: { m.ovp }, set: { m.setProtection(ovp: $0) }))
             .disabled(!m.connected)
@@ -114,6 +140,19 @@ struct SupplyMenu: View {
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
         m.focusRequest = field
+    }
+}
+
+/// KA3005P › Check for Updates…, or Update to x.y.z… once the daily check has found one.
+struct UpdateMenuItem: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        if let r = updater.available {
+            Button("Update to \(r.version)…") { updater.offerAvailable() }
+        } else {
+            Button("Check for Updates…") { updater.check(userInitiated: true) }
+        }
     }
 }
 
@@ -195,8 +234,11 @@ struct KA3005PApp: App {
             CommandMenu("Supply") { SupplyMenu(menu: Shared.menuState) }
             CommandGroup(before: .toolbar) { ViewMenu(menu: Shared.menuState, ui: Shared.ui) }
             CommandGroup(after: .newItem) { FileMenu(menu: Shared.menuState) }
-            CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { Shared.updater.check(userInitiated: true) }
+            // Below Settings…, not in About's group: About stands alone. (after: .appSettings
+            // put it above Settings….)
+            CommandGroup(before: .systemServices) {
+                UpdateMenuItem(updater: Shared.updater)
+                Divider()
             }
             CommandGroup(replacing: .help) { HelpMenu() }
         }
@@ -214,7 +256,7 @@ struct KA3005PApp: App {
         // @Published property re-runs this body, which loops forever: only pass real changes on.
         MenuBarExtra(isInserted: Binding(get: { settings.showMenuBarItem },
                                          set: { if $0 != settings.showMenuBarItem { settings.showMenuBarItem = $0 } })) {
-            MenuPanel(m: Shared.model)
+            MenuPanel(m: Shared.model, updater: Shared.updater)
         } label: {
             MenuLabel(m: Shared.model, s: Shared.settings)
         }

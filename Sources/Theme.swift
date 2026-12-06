@@ -4,16 +4,20 @@ import AppKit
 import SwiftUI
 
 enum Brand {
-    /// VMAT blue, from the logo. Accent, selection, the voltage trace and a lit CV readout.
+    /// VMAT blue, from the logo. Only for the logo: as text it's below the 4.5:1 contrast minimum.
     static let blue = Color(rgb: 0x4069FF)
+    /// VMAT blue for controls, text, the voltage trace and a lit CV readout: darker in Light and
+    /// lighter in Dark so it meets 4.5:1 (5.9:1 on white, 6.4:1 or more on the dark backgrounds).
+    static let accent = Color.dynamic(light: 0x2F55E6, dark: 0x7C9BFF)
     /// Logo wordmark and readout digits: near-black in light mode, near-white in dark.
     static let ink = Color.dynamic(light: 0x0A0A0A, dark: 0xF2F4F8)
     /// Window background behind the front panel, and the readout cards on it.
     static let canvas = Color.dynamic(light: 0xF3F5FA, dark: 0x0F1116)
     static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x1A1D25)
     // Safety colours stay conventional: green = output on, red family = current limit / trips.
-    static let current = Color(rgb: 0xF0504A)
-    static let power = Color(rgb: 0xF2A23A)
+    // Darker in Light so lines and text keep at least 3:1 (graphics) or 4.5:1 (text).
+    static let current = Color.dynamic(light: 0xD8362F, dark: 0xF0504A)
+    static let power = Color.dynamic(light: 0xB86E00, dark: 0xF2A23A)
 }
 
 extension Color {

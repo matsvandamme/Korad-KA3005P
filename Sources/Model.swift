@@ -607,7 +607,7 @@ final class PSUModel: ObservableObject {
             }
         }
         if !outputOn, !confirmedOn { expectingOff = false }
-        if wasOn, outputOn, wasCV, !cv, now.timeIntervalSince(lastCCNotice) > 30 {
+        if wasOn, outputOn, wasCV, !cv, !chargeActive, now.timeIntervalSince(lastCCNotice) > 30 {
             lastCCNotice = now
             post("Current limit reached", String(format: "Now in CC mode at %.3f A, %.2f V.", iout, vout))
         }
