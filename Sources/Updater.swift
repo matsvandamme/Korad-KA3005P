@@ -10,6 +10,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 
 final class Updater: ObservableObject {
     static let repo = "matsvandamme/Korad-KA3005P"
@@ -108,30 +109,22 @@ final class Updater: ObservableObject {
 
     // MARK: Asking
 
+    // NSAlert.runModal returned "Install" at once here without showing anything (seen on
+    // macOS 27 with this SwiftUI app), which installed an update unasked. So the prompt is an
+    // ordinary window that only acts on a click, and Install has no Return shortcut.
     private func offer(_ r: Release) {
-        NSApp.activate(ignoringOtherApps: true)
-        let a = NSAlert()
-        a.messageText = "KA3005P \(r.version) is available"
-        let notes = r.notes.count > 700 ? String(r.notes.prefix(700)) + "…" : r.notes
-        a.informativeText = "You have \(currentVersion).\n\n\(notes)"
-        a.addButton(withTitle: "Install and Relaunch")
-        a.addButton(withTitle: "Later")
-        a.addButton(withTitle: "Skip This Version")
-        a.addButton(withTitle: "View on GitHub")
-        switch a.runModal() {
-        case .alertFirstButtonReturn: install(r)
-        case .alertThirdButtonReturn: d.set(r.version, forKey: "skippedVersion")
-        case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1):
-            NSWorkspace.shared.open(r.page)
-        default: break
-        }
+        UpdateWindow.show(title: "Software Update", UpdatePromptView(release: r, current: currentVersion) { choice in
+            UpdateWindow.close()
+            switch choice {
+            case .install: self.install(r)
+            case .skip: self.d.set(r.version, forKey: "skippedVersion")
+            case .later: break
+            }
+        })
     }
 
     private func alert(_ title: String, _ text: String) {
-        let a = NSAlert()
-        a.messageText = title
-        a.informativeText = text
-        a.runModal()
+        UpdateWindow.show(title: "Software Update", UpdateMessageView(title: title, text: text) { UpdateWindow.close() })
     }
 
     // MARK: Installing
@@ -228,4 +221,110 @@ final class Updater: ObservableObject {
     }
 
     private static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+}
+
+// MARK: - Update windows
+
+/// One small window for the update prompt and its messages.
+enum UpdateWindow {
+    private static var window: NSWindow?
+
+    static func show<V: View>(title: String, _ view: V) {
+        close()
+        let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.title = title
+        w.isReleasedWhenClosed = false
+        w.contentViewController = NSHostingController(rootView: view.tint(Brand.blue))
+        w.center()
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        window = w
+    }
+
+    static func close() {
+        window?.close()
+        window = nil
+    }
+}
+
+enum UpdateChoice { case install, later, skip }
+
+struct UpdatePromptView: View {
+    let release: Updater.Release
+    let current: String
+    let choose: (UpdateChoice) -> Void
+
+    /// Inline markdown only renders bold, code and links: show headings as bold lines, list
+    /// items as bullets.
+    static func readable(_ notes: String) -> String {
+        notes.components(separatedBy: "\n").map { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#") { return "**" + t.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces) + "**" }
+            if t.hasPrefix("- ") { return line.replacingOccurrences(of: "- ", with: "• ", options: .anchored) }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("A new version of KA3005P is available").font(.headline)
+                    Text("KA3005P \(release.version) is available. You have \(current). Would you like to install it now?")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text("Release notes").font(.callout.weight(.semibold))
+            ScrollView {
+                Text((try? AttributedString(markdown: Self.readable(release.notes),
+                                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                     ?? AttributedString(release.notes))
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(10)
+            }
+            .frame(height: 220)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.12)))
+            Text("The app quits, installs the update and opens again. It won't install while the output is on.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Skip This Version") { choose(.skip) }
+                Spacer()
+                Button("Remind Me Later") { choose(.later) }
+                    .keyboardShortcut(.cancelAction)
+                Button("Install Update") { choose(.install) }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+}
+
+struct UpdateMessageView: View {
+    let title: String
+    let text: String
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.headline)
+                    Text(text).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("OK", action: close).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
 }

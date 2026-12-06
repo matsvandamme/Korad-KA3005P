@@ -94,6 +94,13 @@ struct MenuPanel: View {
             controls.disabled(!m.connected || m.chargeActive)
 
             Divider()
+            HStack(spacing: 4) {
+                Text("Version \(Shared.updater.currentVersion)").foregroundStyle(.secondary)
+                Text("·").foregroundStyle(.secondary)
+                Button("Check for Updates…") { Shared.updater.check(userInitiated: true) }
+                    .buttonStyle(.link)
+            }
+            .font(.caption)
             HStack {
                 Button("Open KA3005P") {
                     openWindow(id: "main")
