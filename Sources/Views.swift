@@ -1,0 +1,616 @@
+// Main window, menu bar panel and their pieces.
+//
+// No @State or @Binding anywhere: in this SDK they need the SwiftUI macro plugin,
+// which ships with Xcode but not the Command Line Tools. Small view state lives in
+// @StateObject holders instead, and bindings are passed as plain Binding values.
+
+import AppKit
+import Charts
+import SwiftUI
+
+// MARK: - Main window
+
+struct ContentView: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ConnectionBar(m: m)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView { ControlPanel(m: m).padding(16) }
+                    .frame(width: 370)
+                Divider()
+                TabView {
+                    ChartTab(m: m).padding(12).tabItem { Text("Chart") }
+                    SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }
+                    SafetyTab(m: m).tabItem { Text("Safety") }
+                    LogTab(m: m).padding(12).tabItem { Text("Log & API") }
+                }
+                .padding(10)
+            }
+        }
+        .frame(minWidth: 980, minHeight: 660)
+    }
+}
+
+struct ConnectionBar: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(m.connected ? Color.green : (m.connecting ? Color.orange : Color.secondary))
+                .frame(width: 9, height: 9)
+            Text(m.idn ?? (m.connecting ? "Connecting…" : "Not connected"))
+                .font(.callout.weight(.medium))
+            if !m.connected, let e = m.error {
+                Text(e).font(.caption).foregroundStyle(.red).lineLimit(1)
+            }
+            Spacer()
+            Picker("Port", selection: $m.selectedPort) {
+                ForEach(m.ports, id: \.self) { Text($0.replacingOccurrences(of: "/dev/cu.", with: "")).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 230)
+            .disabled(m.connected || m.connecting)
+            Button(m.connected ? "Disconnect" : "Connect") {
+                m.connected ? m.disconnect() : m.connect()
+            }
+            .disabled(m.selectedPort.isEmpty || m.connecting)
+        }
+    }
+}
+
+// MARK: - Front panel
+
+struct ControlPanel: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(spacing: 8) {
+                Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: .green)
+                Meter(value: String(format: "%5.3f", m.iout), unit: "A", lit: m.outputOn && !m.cv, color: .red)
+                HStack {
+                    Text(String(format: "%.2f W", m.power)).monospacedDigit()
+                    Spacer()
+                    ModeBadge(m: m)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
+            .opacity(m.connected ? 1 : 0.4)
+
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                SetpointRow(label: "Voltage", text: $m.voltsText, current: String(format: "%.2f V", m.vset),
+                            placeholder: String(format: "%.2f", m.vset), max: m.limits.maxVolts) { m.apply(volts: $0) }
+                SetpointRow(label: "Current", text: $m.ampsText, current: String(format: "%.3f A", m.iset),
+                            placeholder: String(format: "%.3f", m.iset), max: m.limits.maxAmps) { m.apply(amps: $0) }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Caption("Quick voltage")
+                HStack(spacing: 6) {
+                    ForEach(PSUModel.quickVolts, id: \.self) { v in
+                        Button(v < 10 && v != v.rounded() ? String(format: "%.1f", v) : String(format: "%.0f", v)) {
+                            m.apply(volts: v)
+                        }
+                        .disabled(v > m.limits.maxVolts)
+                    }
+                }
+                Caption("Memories — click to recall, right-click to save")
+                HStack(spacing: 6) {
+                    ForEach(1...5, id: \.self) { n in
+                        Button("M\(n)") { m.recall(n) }
+                            .disabled(m.outputOn)
+                            .help(m.outputOn ? "Turn the output off to recall" : "Recall M\(n) from the supply")
+                            .contextMenu { Button("Save current setpoints to M\(n)") { m.save(n) } }
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                ProtectionButton(name: "OVP", state: m.ovp) { m.setProtection(ovp: $0) }
+                ProtectionButton(name: "OCP", state: m.ocp) { m.setProtection(ocp: $0) }
+            }
+
+            OutputButton(m: m)
+
+            HStack {
+                Text(String(format: "%.4f Ah   %.4f Wh", m.ah, m.wh))
+                if let since = m.outputOnSince { Text("  on " + hms(Date().timeIntervalSince(since))) }
+                Spacer()
+                Button("Reset") { m.resetTotals() }.controlSize(.small)
+            }
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(.secondary)
+
+            if let trip = m.lastTrip {
+                Label(trip, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red)
+            }
+            if let msg = m.message {
+                Text(msg).font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .disabled(!m.connected)
+    }
+}
+
+struct Caption: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary) }
+}
+
+struct Meter: View {
+    let value: String
+    let unit: String
+    let lit: Bool
+    let color: Color
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(value).font(.system(size: 48, weight: .medium, design: .monospaced))
+            Text(unit).font(.title2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.background.secondary))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(lit ? color : .clear, lineWidth: 2))
+    }
+}
+
+struct ModeBadge: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        if m.outputOn {
+            Text(m.cv ? "CV" : "CC")
+                .font(.caption.bold())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Color.green : Color.red).opacity(0.25))
+        }
+    }
+}
+
+/// Applies only on Return or Set, never per keystroke: a live output follows VSET instantly.
+/// Out-of-range input turns red and stays in the field instead of being clamped.
+struct SetpointRow: View {
+    let label: String
+    let text: Binding<String>
+    let current: String
+    let placeholder: String
+    let max: Double
+    let apply: (Double) -> Void
+
+    var body: some View {
+        let valid = text.wrappedValue.isEmpty || parse() != nil
+        GridRow {
+            Text(label)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 80)
+                .foregroundStyle(valid ? Color.primary : Color.red)
+                .help(String(format: "0 – %g (soft limit)", max))
+                .onSubmit(submit)
+            Button("Set", action: submit).disabled(text.wrappedValue.isEmpty || !valid)
+            Text(current).monospacedDigit().foregroundStyle(.secondary)
+        }
+    }
+
+    /// Accepts a decimal comma; nil if unparseable or outside 0...max.
+    private func parse() -> Double? {
+        let s = text.wrappedValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let v = Double(s), (0...max).contains(v) else { return nil }
+        return v
+    }
+
+    private func submit() {
+        guard let v = parse() else { return }
+        apply(v)
+        text.wrappedValue = ""
+    }
+}
+
+struct ProtectionButton: View {
+    let name: String
+    let state: Bool?
+    let set: (Bool) -> Void
+
+    var body: some View {
+        Button { set(!(state ?? false)) } label: {
+            HStack(spacing: 6) {
+                Text(name).bold()
+                Text(state.map { $0 ? "ON" : "OFF" } ?? "?")
+                    .foregroundStyle(state == true ? Color.green : Color.secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .help("\(name): output switches off when the set \(name == "OVP" ? "voltage" : "current") is exceeded. " +
+              "The supply doesn't report this setting, so \"?\" means it hasn't been set since the app started.")
+    }
+}
+
+struct OutputButton: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        Button { m.setOutput(!m.outputOn) } label: {
+            Text(m.outputOn ? "OUTPUT ON" : "OUTPUT OFF")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .foregroundStyle(m.outputOn ? Color.white : Color.primary)
+                .background(RoundedRectangle(cornerRadius: 8).fill(m.outputOn ? Color.green : Color.secondary.opacity(0.2)))
+        }
+        .buttonStyle(.plain)
+        .disabled(!m.connected)
+    }
+}
+
+func hms(_ t: TimeInterval) -> String {
+    let s = Int(t)
+    return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+}
+
+// MARK: - Chart
+
+enum ChartWindow: String, CaseIterable, Identifiable {
+    case m1 = "1 min", m5 = "5 min", m30 = "30 min", h2 = "2 h", all = "All"
+    var id: String { rawValue }
+    var seconds: TimeInterval? {
+        switch self {
+        case .m1: return 60
+        case .m5: return 300
+        case .m30: return 1800
+        case .h2: return 7200
+        case .all: return nil
+        }
+    }
+}
+
+final class ChartPrefs: ObservableObject {
+    @Published var window = ChartWindow.m5
+    @Published var showPower = true
+}
+
+struct ChartTab: View {
+    @ObservedObject var m: PSUModel
+    @StateObject private var prefs = ChartPrefs()
+
+    var body: some View {
+        let data = m.chartData(window: prefs.window.seconds)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("Window", selection: $prefs.window) {
+                    ForEach(ChartWindow.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 340)
+                Toggle("Power", isOn: $prefs.showPower)
+                Spacer()
+                Button("Clear") { m.clearHistory() }
+            }
+            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: .green)
+            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: .red)
+            if prefs.showPower {
+                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: .orange)
+            }
+        }
+    }
+}
+
+struct SeriesChart: View {
+    let title: String
+    let unit: String
+    let data: [Sample]
+    let value: KeyPath<Sample, Double>
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.caption.weight(.semibold))
+                if let last = data.last {
+                    Text(String(format: "%.3f %@", last[keyPath: value], unit))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Chart(data, id: \.t) { s in
+                LineMark(x: .value("Time", s.t), y: .value(unit, s[keyPath: value]))
+                    .foregroundStyle(color)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+            }
+            .chartYAxisLabel(unit)
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel(format: .dateTime.hour().minute().second())
+                }
+            }
+            .frame(minHeight: 110)
+        }
+    }
+}
+
+// MARK: - Sequence
+
+final class RampForm: ObservableObject {
+    @Published var from = 0.0
+    @Published var to = 12.0
+    @Published var step = 1.0
+    @Published var dwell = 2.0
+    @Published var amps = 0.5
+}
+
+struct SequenceTab: View {
+    @ObservedObject var m: PSUModel
+    @StateObject private var ramp = RampForm()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Button(m.seqRunning ? "Stop" : "Run sequence") {
+                    m.seqRunning ? m.stopSequence(turnOff: m.seqOffAtEnd) : m.startSequence()
+                }
+                .disabled(!m.connected || m.steps.isEmpty)
+                Toggle("Loop", isOn: $m.seqLoop)
+                Toggle("Output off at end", isOn: $m.seqOffAtEnd)
+                Spacer()
+                if m.seqRunning, let i = m.seqIndex {
+                    Text("Step \(i + 1) of \(m.steps.count)" + (m.seqRemaining.map { String(format: " · %.0f s left", $0) } ?? ""))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            ScrollView {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                    GridRow {
+                        Text("#"); Text("Volts"); Text("Amps"); Text("Seconds"); Text("Output"); Text("")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    ForEach($m.steps) { $step in
+                        let idx = m.steps.firstIndex { $0.id == step.id } ?? 0
+                        GridRow {
+                            Text(m.seqIndex == idx ? "▶ \(idx + 1)" : "\(idx + 1)")
+                                .monospacedDigit()
+                                .foregroundStyle(m.seqIndex == idx ? Color.accentColor : Color.secondary)
+                            TextField("", value: $step.volts, format: .number.precision(.fractionLength(0...2))).frame(width: 70)
+                            TextField("", value: $step.amps, format: .number.precision(.fractionLength(0...3))).frame(width: 70)
+                            TextField("", value: $step.seconds, format: .number).frame(width: 70)
+                            Toggle("", isOn: $step.output).labelsHidden()
+                            Button { m.steps.removeAll { $0.id == step.id } } label: { Image(systemName: "trash") }
+                                .buttonStyle(.borderless)
+                        }
+                        .textFieldStyle(.roundedBorder)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(m.seqRunning)
+
+            HStack {
+                Button("Add step") {
+                    var s = m.steps.last ?? Step()
+                    s.id = UUID()
+                    m.steps.append(s)
+                }
+                Button("Clear all") { m.steps.removeAll() }
+                Spacer()
+                Text("Total " + hms(m.steps.reduce(0) { $0 + $1.seconds })).monospacedDigit().foregroundStyle(.secondary)
+            }
+            .disabled(m.seqRunning)
+
+            GroupBox("Ramp generator — appends one step per voltage") {
+                HStack(alignment: .bottom, spacing: 10) {
+                    field("From V", $ramp.from)
+                    field("To V", $ramp.to)
+                    field("Step V", $ramp.step)
+                    field("Dwell s", $ramp.dwell)
+                    field("Current A", $ramp.amps)
+                    Button("Add ramp") { m.addRamp(from: ramp.from, to: ramp.to, step: ramp.step, dwell: ramp.dwell, amps: ramp.amps) }
+                }
+                .padding(6)
+            }
+            .disabled(m.seqRunning)
+        }
+    }
+
+    private func field(_ label: String, _ value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Caption(label)
+            TextField("", value: value, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+        }
+    }
+}
+
+// MARK: - Safety
+
+struct SafetyTab: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Max voltage") { unitField($m.limits.maxVolts, "V") }
+                LabeledContent("Max current") { unitField($m.limits.maxAmps, "A") }
+            } header: {
+                Text("Soft limits")
+            } footer: {
+                Text("Nothing above these can be set from the app, its API or the MCP server, and the output is switched off if the front panel goes above them.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                cutoff("Timer", $m.limits.timerOn) { Text("after"); unitField($m.limits.timerMinutes, "min") }
+                cutoff("Over-current", $m.limits.tripOn) {
+                    Text("≥"); unitField($m.limits.tripAmps, "A"); Text("for"); unitField($m.limits.tripSeconds, "s")
+                }
+                cutoff("Charge", $m.limits.ahOn) { Text("≥"); unitField($m.limits.ahLimit, "Ah") }
+                cutoff("Energy", $m.limits.whOn) { Text("≥"); unitField($m.limits.whLimit, "Wh") }
+            } header: {
+                Text("Automatic cut-offs")
+            } footer: {
+                Text("When one triggers, the output is switched off and a notification is shown. Charge and energy count from the last Reset on the front panel.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Notifications") {
+                Toggle("Notify on current limit (CC), cut-offs, unexpected output off, sequence done and USB loss",
+                       isOn: $m.notificationsOn)
+            }
+
+            if let trip = m.lastTrip {
+                Section("Last cut-off") {
+                    HStack {
+                        Label(trip, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Spacer()
+                        Button("Clear") { m.lastTrip = nil }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func unitField(_ value: Binding<Double>, _ unit: String) -> some View {
+        HStack(spacing: 4) {
+            TextField("", value: value, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+            Text(unit).foregroundStyle(.secondary)
+        }
+    }
+
+    private func cutoff<Content: View>(_ title: String, _ on: Binding<Bool>, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) {
+            Toggle(title, isOn: on).frame(width: 140, alignment: .leading)
+            Spacer()
+            content()
+        }
+    }
+}
+
+// MARK: - Log & API
+
+struct LogTab: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GroupBox("CSV logging") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Button(m.logging ? "Stop logging" : "Start logging") {
+                            m.logging ? m.stopLogging() : m.startLogging()
+                        }
+                        if let url = m.logURL {
+                            Circle().fill(Color.red).frame(width: 8, height: 8)
+                            Text(url.lastPathComponent).font(.callout.monospaced())
+                        }
+                    }
+                    HStack {
+                        Button("Open logs folder") {
+                            try? FileManager.default.createDirectory(at: PSUModel.logDirectory, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(PSUModel.logDirectory)
+                        }
+                        Button("Export chart history…") { m.exportHistory() }
+                    }
+                    Caption("One row per reading: time, setpoints, volts, amps, watts, mode, Ah and Wh. Saved in ~/Library/Application Support/KA3005P/logs.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+
+            GroupBox("Local API") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(m.apiStatus).font(.callout.monospaced()).textSelection(.enabled)
+                    Text("""
+                    GET  /status               readings, setpoints, output, totals
+                    GET  /history?seconds=60   recent samples
+                    POST /set         {"volts": 5, "amps": 0.5}
+                    POST /output      {"on": true}
+                    POST /protection  {"ovp": true, "ocp": false}
+                    POST /recall      {"slot": 1}
+                    POST /save        {"slot": 1}
+                    """)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    Caption("Only reachable from this Mac. POSTs need Content-Type: application/json; browser requests are refused. Soft limits apply.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+
+            GroupBox("Scripts and MCP") {
+                Caption("While this app is running, ka3005p.py and the MCP server (ka3005p_mcp.py) go through this API automatically, so the app keeps the port and its soft limits apply. When the app is closed they talk to the supply directly.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+            }
+            Spacer()
+        }
+    }
+}
+
+// MARK: - Menu bar
+
+struct MenuLabel: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        if m.outputOn {
+            Text(String(format: "%.2f V  %.3f A", m.vout, m.iout)).monospacedDigit()
+        } else {
+            Image(systemName: m.connected ? "bolt" : "bolt.slash")
+        }
+    }
+}
+
+struct MenuPanel: View {
+    @ObservedObject var m: PSUModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
+                Text(m.idn ?? "Not connected").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(String(format: "%05.2f V", m.vout))
+                Spacer()
+                Text(String(format: "%5.3f A", m.iout))
+            }
+            .font(.system(size: 22, weight: .medium, design: .monospaced))
+            HStack {
+                Text(String(format: "%.2f W", m.power))
+                Spacer()
+                Text(String(format: "set %.2f V / %.3f A", m.vset, m.iset))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            OutputButton(m: m)
+            if let trip = m.lastTrip {
+                Text(trip).font(.caption).foregroundStyle(.red)
+            }
+            Divider()
+            HStack {
+                Button("Open KA3005P") {
+                    openWindow(id: "main")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+}
