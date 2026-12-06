@@ -73,6 +73,11 @@ struct ChargerTab: View {
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(phaseColor)
                 }
+                if !m.chargeActive, m.limits.timerOn, m.limits.timerMinutes * 60 < s.maxHours * 3600 {
+                    Text(String(format: "The Safety timer cut-off switches the output off after %g min, before this charge's %g h limit, so it may end the charge early.",
+                                m.limits.timerMinutes, s.maxHours))
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 if !m.chargeActive {
                     if let problem {
                         Text(problem).font(.caption).foregroundStyle(.orange)
