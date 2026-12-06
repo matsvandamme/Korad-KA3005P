@@ -27,6 +27,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
+/// The Supply menu. Switching the output *off* gets the easy shortcut (⌘., the macOS
+/// "cancel" key); switching it on needs ⌘⇧O so it can't happen by a stray keypress.
+struct SupplyMenu: View {
+    @ObservedObject var m: PSUModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button(m.outputOn ? "Turn Output Off" : "Turn Output On") { m.setOutput(!m.outputOn) }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(!m.connected)
+        Button("Output Off") { m.setOutput(false) }
+            .keyboardShortcut(".", modifiers: .command)
+            .disabled(!m.connected)
+        Divider()
+        Button("Edit Voltage") { focus(.volts) }
+            .keyboardShortcut("e", modifiers: .command)
+            .disabled(!m.connected || m.chargeActive)
+        Button("Edit Current") { focus(.amps) }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(!m.connected || m.chargeActive)
+        Divider()
+        ForEach(1...5, id: \.self) { n in
+            Button("Recall M\(n)") { m.recall(n) }
+                .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                .disabled(!m.connected || m.outputOn || m.chargeActive)
+        }
+        Divider()
+        Button(m.beepOn == true ? "Turn Beeper Off" : "Turn Beeper On") { m.setBeep(!(m.beepOn ?? false)) }
+            .disabled(!m.connected)
+    }
+
+    private func focus(_ field: SetpointField) {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+        m.focusRequest = field
+    }
+}
+
 @main
 struct KA3005PApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -36,6 +74,9 @@ struct KA3005PApp: App {
             ContentView(m: Shared.model)
         }
         .defaultSize(width: 1040, height: 700)
+        .commands {
+            CommandMenu("Supply") { SupplyMenu(m: Shared.model) }
+        }
 
         MenuBarExtra {
             MenuPanel(m: Shared.model)

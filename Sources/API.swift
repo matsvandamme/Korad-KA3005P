@@ -168,8 +168,54 @@ final class APIServer {
         case ("POST", "/sequence/stop"):
             m.stopSequence(turnOff: json["output_off"] as? Bool ?? true)
             reply(200, m.statusDict())
+        case ("POST", "/sequence/run"):
+            // Replaces the app's sequence (it shows in the Sequence tab) and starts it.
+            guard let raw = json["steps"] as? [[String: Any]], !raw.isEmpty, raw.count <= 1000 else {
+                return bad("Give steps: [{volts, amps, seconds, output}], 1-1000 of them")
+            }
+            var steps: [Step] = []
+            for (k, r) in raw.enumerated() {
+                guard let v = r["volts"] as? Double, let a = r["amps"] as? Double, let s = r["seconds"] as? Double, s > 0 else {
+                    return bad("Step \(k + 1) needs volts, amps and seconds > 0")
+                }
+                steps.append(Step(volts: v, amps: a, seconds: s, output: r["output"] as? Bool ?? true))
+            }
+            guard !m.seqRunning, !m.chargeActive else { return reply(409, ["error": "A sequence or charge is already running"]) }
+            m.steps = steps
+            m.seqLoop = json["loop"] as? Bool ?? false
+            m.seqOffAtEnd = json["output_off_at_end"] as? Bool ?? true
+            if let err = m.startSequence() { reply(409, ["error": err]) } else { reply(200, m.statusDict()) }
+        case ("POST", "/beep"):
+            guard let on = json["on"] as? Bool else { return bad("Give on: true/false") }
+            m.setBeep(on, done: respond)
+        case ("GET", "/memories"):
+            reply(200, m.memoriesDict())
+        case ("POST", "/memories/read"):
+            m.readMemories { err in
+                if let err { reply(409, ["error": err]) } else { reply(200, m.memoriesDict()) }
+            }
+        case ("POST", "/memory"):
+            guard let slot = json["slot"] as? Int, let v = json["volts"] as? Double, let a = json["amps"] as? Double else {
+                return bad("Give slot (1-5), volts and amps")
+            }
+            m.writeMemory(slot, volts: v, amps: a) { err in
+                if let err { reply(409, ["error": err]) } else { reply(200, m.memoriesDict()) }
+            }
+        case ("POST", "/charge/start"):
+            // Everything explicit: a charger guessing chemistry or current is how cells get hurt.
+            guard let chem = (json["chemistry"] as? String).flatMap(Chemistry.init(rawValue:)),
+                  let cells = json["cells"] as? Int, let amps = json["amps"] as? Double,
+                  let end = json["end_amps"] as? Double, let hours = json["max_hours"] as? Double else {
+                return bad("Give chemistry (li-ion, lifepo4, lead-acid), cells, amps, end_amps and max_hours")
+            }
+            let s = ChargeSettings(chemistry: chem, cells: cells, amps: amps, endAmps: end, maxHours: hours,
+                                   float: json["float"] as? Bool ?? false)
+            m.startCharge(s, done: respond)
+        case ("POST", "/charge/stop"):
+            m.stopCharge(done: respond)
         case (_, "/status"), (_, "/history"), (_, "/set"), (_, "/output"), (_, "/protection"),
-             (_, "/recall"), (_, "/save"), (_, "/sequence/stop"):
+             (_, "/recall"), (_, "/save"), (_, "/sequence/stop"), (_, "/sequence/run"), (_, "/beep"),
+             (_, "/memories"), (_, "/memories/read"), (_, "/memory"), (_, "/charge/start"), (_, "/charge/stop"):
             reply(405, ["error": "Wrong method for \(req.path)"])
         default:
             reply(404, ["error": "Unknown endpoint \(req.path)"])

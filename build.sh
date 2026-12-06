@@ -5,16 +5,22 @@
 #   ./build.sh               build, install, relaunch if it was running
 #   ./build.sh --no-install  build only (build/KA3005P.app)
 #   ./build.sh --force       install even while the supply's output is on
+#   ./build.sh --release     universal (Apple silicon + Intel) build, zipped for a GitHub release
 set -e
 cd "$(dirname "$0")"
 
+VERSION=2.1.0
+BUILD_NUMBER=3
+
 INSTALL=1
 FORCE=0
+RELEASE=0
 for arg in "$@"; do
     case "$arg" in
         --no-install) INSTALL=0 ;;
         --force) FORCE=1 ;;
-        *) echo "usage: $0 [--no-install] [--force]" >&2; exit 2 ;;
+        --release) RELEASE=1; INSTALL=0 ;;
+        *) echo "usage: $0 [--no-install] [--force] [--release]" >&2; exit 2 ;;
     esac
 done
 
@@ -32,7 +38,14 @@ fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 -parse-as-library Sources/*.swift -o "$APP/Contents/MacOS/KA3005P"
+if [ "$RELEASE" = 1 ]; then
+    for arch in arm64 x86_64; do
+        swiftc -O -swift-version 5 -parse-as-library -target "$arch-apple-macos14.0" Sources/*.swift -o "build/KA3005P-$arch"
+    done
+    lipo -create build/KA3005P-arm64 build/KA3005P-x86_64 -output "$APP/Contents/MacOS/KA3005P"
+else
+    swiftc -O -swift-version 5 -parse-as-library Sources/*.swift -o "$APP/Contents/MacOS/KA3005P"
+fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<EOF
@@ -46,8 +59,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundleDisplayName</key><string>KA3005P</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>2.0</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
@@ -56,6 +69,14 @@ EOF
 
 codesign --force -s - "$APP"
 echo "Built $APP"
+
+if [ "$RELEASE" = 1 ]; then
+    ZIP="build/KA3005P-$VERSION.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"  # ditto keeps the signature intact
+    echo "Release archive $ZIP ($(lipo -archs "$APP/Contents/MacOS/KA3005P"))"
+    exit 0
+fi
 
 [ "$INSTALL" = 1 ] || exit 0
 

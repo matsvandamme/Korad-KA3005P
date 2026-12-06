@@ -73,6 +73,31 @@ final class PSUModel: ObservableObject {
     // STATUS? doesn't report OVP/OCP, so these are nil until set from this app.
     @Published var ovp: Bool?
     @Published var ocp: Bool?
+    // STATUS? does report the beeper (bit 4).
+    @Published var beepOn: Bool?
+
+    // Soft start: ramp the voltage up when the output is switched on
+    @Published var softStart: Bool { didSet { UserDefaults.standard.set(softStart, forKey: "softStart") } }
+    @Published var softStartSeconds: Double {
+        didSet {
+            let c = min(max(softStartSeconds, 0.2), 5)
+            if c != softStartSeconds { softStartSeconds = c; return }
+            UserDefaults.standard.set(softStartSeconds, forKey: "softStartSeconds")
+        }
+    }
+
+    // Memory editor: M1–M5 as last read from the supply (nil = not read yet)
+    @Published var memories: [MemorySlot?] = Array(repeating: nil, count: 5)
+    @Published var memoryBusy = false
+
+    // Battery charger
+    @Published var charge: ChargeSettings { didSet { persist(charge, "charge") } }
+    @Published var chargePhase = ChargePhase.idle
+    @Published var chargeStarted: Date?
+    @Published var chargeNote: String?
+
+    // Keyboard: the Supply menu asks the front panel to focus a setpoint field
+    @Published var focusRequest: SetpointField?
 
     // Totals, history, logging
     @Published var ah = 0.0
@@ -125,12 +150,20 @@ final class PSUModel: ObservableObject {
     private var nextRetry = Date.distantPast
     private var lastSample: Date?
     private var overSince: Date?
-    private var expectingOff = false
+    var expectingOff = false  // set before any OUT0 this app sends, so it isn't reported as unexpected
     private var lastCCNotice = Date.distantPast
     private var logHandle: FileHandle?
     private var logStart = Date()
+    // Charger state (Charger.swift)
+    var chargeCommandPending = false
+    var chargeEndSince: Date?
+    var chargeSawCC = false
 
     init() {
+        let d = UserDefaults.standard
+        softStart = d.bool(forKey: "softStart")
+        softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
+        charge = PSUModel.load("charge") ?? ChargeSettings()
         limits = PSUModel.load("limits") ?? Limits()
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = UserDefaults.standard.bool(forKey: "notifications")
@@ -143,7 +176,7 @@ final class PSUModel: ObservableObject {
 
     // MARK: Persistence
 
-    private func persist<T: Encodable>(_ value: T, _ key: String) {
+    func persist<T: Encodable>(_ value: T, _ key: String) {
         if let d = try? JSONEncoder().encode(value) { UserDefaults.standard.set(d, forKey: key) }
     }
 
@@ -210,6 +243,12 @@ final class PSUModel: ObservableObject {
         self.error = error.localizedDescription
         nextRetry = Date().addingTimeInterval(2)
         if seqRunning { seqRunning = false; seqIndex = nil }
+        if chargeActive {
+            // The supply keeps going at its last setpoints; only the end-of-charge check is lost.
+            chargePhase = .stopped
+            chargeNote = "USB link lost: the supply may still be charging at its setpoints, unsupervised"
+            post("Charge unsupervised", chargeNote!)
+        }
         if wasConnected { post("USB link lost", error.localizedDescription) }
     }
 
@@ -229,7 +268,7 @@ final class PSUModel: ObservableObject {
     }
 
     /// Runs `body` on the serial queue, ingests its reading on main, then calls `done` with an error or nil.
-    private func run(_ body: @escaping (KA3005P) throws -> Reading?, done: Done? = nil) {
+    func run(_ body: @escaping (KA3005P) throws -> Reading?, done: Done? = nil) {
         queue.async {
             guard let dev = self.psu else { DispatchQueue.main.async { done?("Not connected") }; return }
             do {
@@ -249,7 +288,7 @@ final class PSUModel: ObservableObject {
     }
 
     @discardableResult
-    private func reject(_ msg: String, _ done: Done?) -> String {
+    func reject(_ msg: String, _ done: Done?) -> String {
         message = msg
         done?(msg)
         return msg
@@ -267,6 +306,7 @@ final class PSUModel: ObservableObject {
             return reject(String(format: "Current must be 0–%.3f A (soft limit)", limits.maxAmps), done)
         }
         guard connected else { return reject("Not connected", done) }
+        guard !chargeActive else { return reject("The charger controls the setpoints; stop it first", done) }
         message = nil
         // Current first, so raising both never briefly runs at the new voltage with the old limit.
         run({ dev in
@@ -279,9 +319,20 @@ final class PSUModel: ObservableObject {
 
     func setOutput(_ on: Bool, done: Done? = nil) {
         guard connected else { reject("Not connected", done); return }
+        if chargeActive {
+            if on { reject("A charge is running", done) } else { stopCharge(done: done) }
+            return
+        }
+        let ramp = on && softStart && !outputOn
         if on {
             if vset > limits.maxVolts + 0.001 || iset > limits.maxAmps + 0.0005 {
                 reject("Setpoints exceed the soft limits; lower them first", done)
+                return
+            }
+            // OVP trips when the terminals sit above VSET, which is exactly what a
+            // charged capacitor or battery does while VSET ramps up from 0.
+            if ramp && ovp == true {
+                reject("Soft start can't be used with OVP on; turn one of them off", done)
                 return
             }
             lastTrip = nil
@@ -289,10 +340,27 @@ final class PSUModel: ObservableObject {
             expectingOff = true
         }
         message = nil
+        let target = vset
+        let steps = max(3, Int((softStartSeconds / 0.06).rounded()))
         run({ dev in
-            try dev.setOutput(on)
+            if ramp {
+                // One block on the serial queue, so no poll lands mid-ramp.
+                try dev.setVoltage(0)
+                try dev.setOutput(true)
+                for k in 1...steps { try dev.setVoltage(target * Double(k) / Double(steps)) }
+            } else {
+                try dev.setOutput(on)
+            }
             usleep(200_000)  // let the output settle before reading back
             return try dev.readAll()
+        }, done: done)
+    }
+
+    func setBeep(_ on: Bool, done: Done? = nil) {
+        guard connected else { reject("Not connected", done); return }
+        run({ dev in
+            try dev.setBeep(on)
+            return try dev.measure()
         }, done: done)
     }
 
@@ -330,6 +398,11 @@ final class PSUModel: ObservableObject {
     func save(_ slot: Int, done: Done? = nil) {
         guard (1...5).contains(slot) else { reject("Memory slot must be 1–5", done); return }
         guard connected else { reject("Not connected", done); return }
+        // With the output off, use the memory editor's verified write (recall, set, save, read back).
+        if !outputOn {
+            writeMemory(slot, volts: vset, amps: iset, done: done)
+            return
+        }
         run({ dev in
             try dev.save(slot)
             return try dev.readAll()
@@ -368,6 +441,7 @@ final class PSUModel: ObservableObject {
         iout = r.iout
         outputOn = r.status & 0x40 != 0
         cv = r.status & 0x01 != 0
+        beepOn = r.status & 0x10 != 0
 
         if wasOn, outputOn, let last = lastSample {
             let dt = now.timeIntervalSince(last)
@@ -387,6 +461,13 @@ final class PSUModel: ObservableObject {
         }
         if wasOn, !outputOn {
             outputOnSince = nil
+            if chargeActive, !chargeCommandPending {
+                // A cut-off, OVP/OCP or the front panel ended the charge (the charger's own
+                // stop sets the phase before switching off, so it never gets here).
+                chargePhase = .stopped
+                chargeNote = lastTrip.map { "Cut-off: \($0)" } ?? "The output was switched off"
+                post("Charge stopped", chargeNote!)
+            }
             if !expectingOff {
                 post("Output switched off", "The supply turned its output off (OVP/OCP trip or front panel).")
                 stopSequence(turnOff: false)
@@ -400,6 +481,7 @@ final class PSUModel: ObservableObject {
 
         checkSafety(now)
         advanceSequence(now)
+        advanceCharge(now)
     }
 
     private func checkSafety(_ now: Date) {
@@ -533,16 +615,21 @@ final class PSUModel: ObservableObject {
         return max(0, steps[i].seconds - Date().timeIntervalSince(started))
     }
 
-    func startSequence() {
-        guard connected, !steps.isEmpty, !seqRunning else { return }
+    /// Returns why the sequence can't start, or nil once it has.
+    @discardableResult
+    func startSequence() -> String? {
+        guard connected else { return reject("Not connected", nil) }
+        guard !steps.isEmpty else { return reject("The sequence has no steps", nil) }
+        guard !seqRunning else { return reject("A sequence is already running", nil) }
+        guard !chargeActive else { return reject("Stop the charger first", nil) }
         if let bad = steps.firstIndex(where: { $0.volts > limits.maxVolts || $0.amps > limits.maxAmps || $0.volts < 0 || $0.amps < 0 }) {
-            message = "Step \(bad + 1) is outside the soft limits"
-            return
+            return reject("Step \(bad + 1) is outside the soft limits", nil)
         }
         message = nil
         lastTrip = nil
         seqRunning = true
         enterStep(0)
+        return nil
     }
 
     func stopSequence(turnOff: Bool) {
@@ -614,6 +701,34 @@ final class PSUModel: ObservableObject {
             "limits": ["max_volts": limits.maxVolts, "max_amps": limits.maxAmps],
             "sequence": ["running": seqRunning, "step": seqIndex.map { ($0 + 1) as Any } ?? NSNull(), "steps": steps.count],
             "last_trip": lastTrip ?? NSNull(),
+            "beep": beepOn.map { $0 as Any } ?? NSNull(),
+            "soft_start": ["on": softStart, "seconds": softStartSeconds],
+            "charger": chargerDict(),
+            "message": message ?? NSNull(),
         ]
+    }
+
+    func chargerDict() -> [String: Any] {
+        let s = charge
+        return [
+            "phase": chargePhase.rawValue,
+            "active": chargeActive,
+            "chemistry": s.chemistry.rawValue,
+            "cells": s.cells,
+            "charge_volts": s.volts,
+            "charge_amps": s.amps,
+            "end_amps": s.endAmps,
+            "max_hours": s.maxHours,
+            "float": s.float,
+            "elapsed_s": chargeActive ? chargeStarted.map { Date().timeIntervalSince($0) as Any } ?? NSNull() : NSNull(),
+            "mah": ah * 1000,
+            "note": chargeNote ?? NSNull(),
+        ]
+    }
+
+    func memoriesDict() -> [String: Any] {
+        ["memories": memories.enumerated().map { i, s -> Any in
+            s.map { ["slot": i + 1, "volts": $0.volts, "amps": $0.amps] as Any } ?? ["slot": i + 1] as Any
+        }]
     }
 }

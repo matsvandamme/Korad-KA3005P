@@ -26,6 +26,8 @@ struct ContentView: View {
                 TabView {
                     ChartTab(m: m).padding(12).tabItem { Text("Chart") }
                     SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }
+                    ChargerTab(m: m).tabItem { Text("Charger") }
+                    MemoryTab(m: m).padding(12).tabItem { Text("Memories") }
                     SafetyTab(m: m).tabItem { Text("Safety") }
                     LogTab(m: m).padding(12).tabItem { Text("Log & API") }
                 }
@@ -66,8 +68,13 @@ struct ConnectionBar: View {
 
 // MARK: - Front panel
 
+enum SetpointField: Hashable {
+    case volts, amps
+}
+
 struct ControlPanel: View {
     @ObservedObject var m: PSUModel
+    @FocusState private var focus: SetpointField?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -91,11 +98,19 @@ struct ControlPanel: View {
                             placeholder: String(format: "%.2f", m.vset), max: m.limits.maxVolts,
                             maxEnabled: !m.outputOn,
                             maxHelp: m.outputOn ? "Turn the output off to jump to max voltage"
-                                                : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts)) { m.apply(volts: $0) }
+                                                : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts),
+                            focus: $focus, field: .volts) { m.apply(volts: $0) }
                 SetpointRow(label: "Current", text: $m.ampsText, current: String(format: "%.3f A", m.iset),
                             placeholder: String(format: "%.3f", m.iset), max: m.limits.maxAmps,
                             maxEnabled: true,
-                            maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps)) { m.apply(amps: $0) }
+                            maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps),
+                            focus: $focus, field: .amps) { m.apply(amps: $0) }
+            }
+            .disabled(m.chargeActive)
+            .onChange(of: m.focusRequest) { _, request in
+                guard let request else { return }
+                focus = request
+                m.focusRequest = nil
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -124,7 +139,22 @@ struct ControlPanel: View {
                 ProtectionButton(name: "OCP", state: m.ocp) { m.setProtection(ocp: $0) }
             }
 
+            HStack(spacing: 12) {
+                Toggle("Beeper", isOn: Binding(get: { m.beepOn ?? false }, set: { m.setBeep($0) }))
+                    .help("The front-panel beeper (read from the supply)")
+                Spacer()
+                Toggle("Soft start", isOn: $m.softStart)
+                    .help("When the output switches on, ramp the voltage up from 0 instead of jumping, " +
+                          "to limit the inrush into capacitors. Not usable with OVP on.")
+                NumberField(value: $m.softStartSeconds, digits: 1, width: 44)
+                    .disabled(!m.softStart)
+                Text("s").foregroundStyle(.secondary)
+            }
+
             OutputButton(m: m)
+            if m.chargeActive {
+                Caption("The charger is controlling the supply (Charger tab).")
+            }
 
             HStack {
                 Text(String(format: "%.4f Ah   %.4f Wh", m.ah, m.wh))
@@ -194,6 +224,8 @@ struct SetpointRow: View {
     let max: Double
     let maxEnabled: Bool
     let maxHelp: String
+    let focus: FocusState<SetpointField?>.Binding
+    let field: SetpointField
     let apply: (Double) -> Void
 
     var body: some View {
@@ -203,6 +235,7 @@ struct SetpointRow: View {
             TextField(placeholder, text: text)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 70)
+                .focused(focus, equals: field)
                 .foregroundStyle(valid ? Color.primary : Color.red)
                 .help(String(format: "0 – %g (soft limit)", max))
                 .onSubmit(submit)
@@ -446,7 +479,7 @@ struct SequenceTab: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
                 Button(m.seqRunning ? "Stop" : "Run sequence") {
-                    m.seqRunning ? m.stopSequence(turnOff: m.seqOffAtEnd) : m.startSequence()
+                    if m.seqRunning { m.stopSequence(turnOff: m.seqOffAtEnd) } else { m.startSequence() }
                 }
                 .disabled(!m.connected || m.steps.isEmpty)
                 Toggle("Loop", isOn: $m.seqLoop)

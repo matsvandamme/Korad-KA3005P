@@ -116,17 +116,29 @@ final class KA3005P {
         usleep(50_000)  // firmware drops back-to-back commands
     }
 
-    private func query(_ cmd: String, length: Int? = nil) throws -> [UInt8] {
+    /// `numeric`: the reply must start with a digit, so a late stray byte from the
+    /// previous reply can be skipped instead of corrupting this one.
+    private func query(_ cmd: String, length: Int? = nil, numeric: Bool = false) throws -> [UInt8] {
         port.flushInput()
         try port.write(cmd)
-        let reply = try port.read(length: length, timeout: 0.5)
-        try port.drain()  // stray trailing byte, e.g. "0.050K"
+        var reply = try port.read(length: length, timeout: 0.5)
+        if numeric, let length {
+            var skipped = 0
+            while let first = reply.first, !(0x30...0x39).contains(first), skipped < 2 {
+                reply.removeFirst()
+                reply += try port.read(length: length - reply.count, timeout: 0.2)
+                skipped += 1
+            }
+        }
+        // Stray trailing byte, e.g. "0.050K"; it comes right behind the reply,
+        // so a short quiet period is enough and keeps the poll rate up.
+        try port.drain(idle: 0.02)
         if let length, reply.count < length { throw PSUError.timeout(cmd) }
         return length.map { Array(reply.prefix($0)) } ?? reply
     }
 
     private func number(_ cmd: String) throws -> Double {
-        let s = String(decoding: try query(cmd, length: 5), as: UTF8.self)
+        let s = String(decoding: try query(cmd, length: 5, numeric: true), as: UTF8.self)
         guard let v = Double(s) else { throw PSUError.io("Bad reply to \(cmd): \(s)") }
         return v
     }
@@ -143,9 +155,12 @@ final class KA3005P {
 
     func readAll() throws -> Reading {
         var r = try measure()
-        r.vset = try number("VSET1?")
-        r.iset = try number("ISET1?")
+        (r.vset, r.iset) = try setpoints()
         return r
+    }
+
+    func setpoints() throws -> (Double, Double) {
+        (try number("VSET1?"), try number("ISET1?"))
     }
 
     func setVoltage(_ v: Double) throws { try send(String(format: "VSET1:%05.2f", v)) }
@@ -155,4 +170,5 @@ final class KA3005P {
     func setOCP(_ on: Bool) throws { try send(on ? "OCP1" : "OCP0") }
     func recall(_ slot: Int) throws { try send("RCL\(slot)") }
     func save(_ slot: Int) throws { try send("SAV\(slot)") }
+    func setBeep(_ on: Bool) throws { try send(on ? "BEEP1" : "BEEP0") }
 }
