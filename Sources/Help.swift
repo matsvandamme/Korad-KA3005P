@@ -106,7 +106,14 @@ enum Manual {
             Changes in the **Safety** tab take effect when you click **Apply Changes** or press Return. **Revert** discards them.
             """),
         ManualTopic(id: "logging", title: "Charts, logging and export", symbol: "chart.xyaxis.line", body: """
-            The **Chart** tab shows voltage, current and power. Choose a time range from 1 minute to the whole session.
+            The **Chart** tab shows voltage, current and power. While it's **live**, the right edge is now and new readings scroll in; the marks count back from now.
+
+            - **Look back:** drag a chart to the right, swipe on a trackpad (or Shift-scroll), or press ←. The view stops following and the marks show clock times. → moves forward again.
+            - **Zoom:** pinch, or ⌘-scroll, around the pointer. 1 min, 5 min, 30 min and 2 h set the width; **Fit** shows everything recorded so far.
+            - **Back to live:** click **Go Live**, press End, or double-click a chart.
+            - **Details:** hover over a chart for the time, values, mode and totals at that moment.
+
+            The app keeps the last 24 hours of readings.
 
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L) or use the **Log & API** tab. Files are saved in ~/Library/Application Support/KA3005P/logs.
 

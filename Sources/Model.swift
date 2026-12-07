@@ -58,7 +58,7 @@ final class PSUModel: ObservableObject {
 
     static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0, 30.0]
     static let quickAmps = [0.05, 0.1, 0.5, 1.0, 2.0, 5.0]
-    private static let historyCap = 120_000  // ~5 h at ~6 readings per second
+    private static let historyCap = 600_000  // ~24 h at ~6.7 readings per second, ~35 MB
 
     // Connection
     @Published var ports: [String] = []
@@ -647,16 +647,26 @@ final class PSUModel: ObservableObject {
     /// History for the chart: the last `window` seconds, bucketed to ~`points` samples,
     /// keeping each bucket's highest-current sample so short spikes stay visible.
     func chartData(window: TimeInterval?, points: Int = 600) -> [Sample] {
-        var lo = 0
-        if let window {
-            let start = Date().addingTimeInterval(-window)
-            var hi = history.count
+        chartData(from: window.map { Date().addingTimeInterval(-$0) }, to: nil, points: points)
+    }
+
+    var firstSampleTime: Date? { history.first?.t }
+
+    /// Readings between two moments (nil: open-ended), thinned to about `points`. One reading
+    /// either side is included so the line runs to the edges of the view.
+    func chartData(from start: Date?, to end: Date?, points: Int = 600) -> [Sample] {
+        func index(_ t: Date) -> Int {
+            var lo = 0, hi = history.count
             while lo < hi {
                 let mid = (lo + hi) / 2
-                if history[mid].t < start { lo = mid + 1 } else { hi = mid }
+                if history[mid].t < t { lo = mid + 1 } else { hi = mid }
             }
+            return lo
         }
-        let slice = history[lo...]
+        let lo = start.map { max(index($0) - 1, 0) } ?? 0
+        let hi = end.map { min(index($0) + 1, history.count) } ?? history.count
+        guard lo < hi else { return [] }
+        let slice = history[lo..<hi]
         guard slice.count > points else { return Array(slice) }
         let bucket = Int((Double(slice.count) / Double(points)).rounded(.up))
         var out: [Sample] = []

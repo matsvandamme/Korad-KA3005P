@@ -448,6 +448,8 @@ func hms(_ t: TimeInterval) -> String {
 enum ChartWindow: String, CaseIterable, Identifiable {
     case m1 = "1 min", m5 = "5 min", m30 = "30 min", h2 = "2 h", all = "All"
     var id: String { rawValue }
+    /// "All" is Zoom to Fit: everything so far, then a fixed view.
+    var label: String { self == .all ? "Fit" : rawValue }
     var seconds: TimeInterval? {
         switch self {
         case .m1: return 60
@@ -471,19 +473,131 @@ final class ChartPrefs: ObservableObject {
     }
 }
 
+/// What the charts show: following live data (the right edge is now), or a fixed stretch of the
+/// past after you drag, swipe, zoom or step back. Like a logic analyser: "Go Live" returns.
+final class ChartViewport: ObservableObject {
+    @Published var live = true
+    @Published var span: TimeInterval = 300
+    @Published var end = Date()  // right edge while not live
+    /// Plot width in points and the charts' frame in window coordinates (top-left origin), for
+    /// turning drags, swipes and the pointer position into time.
+    var plotWidth: CGFloat = 600
+    var chartsFrame: CGRect = .zero
+    var first: () -> Date? = { nil }
+    var dragStart: Date?
+    private var monitor: Any?
+
+    static let spanRange: ClosedRange<TimeInterval> = 10...86_400
+
+    func visibleEnd(_ now: Date = Date()) -> Date { live ? now : end }
+
+    func goLive() { live = true }
+
+    /// Moves the view so its right edge is at `e`; reaching now switches back to live.
+    func setEnd(_ e: Date, now: Date = Date()) {
+        if e >= now {
+            live = true
+            return
+        }
+        // Don't scroll past the oldest reading (keep at least a tenth of the view on data).
+        let oldest = (first() ?? now).addingTimeInterval(span * 0.1)
+        end = max(e, min(oldest, now))
+        live = false
+    }
+
+    func pan(by seconds: TimeInterval) { setEnd(visibleEnd().addingTimeInterval(seconds)) }
+
+    /// Zooms around `anchor` (the pointer's moment); in live mode the right edge stays at now.
+    func zoom(by factor: Double, around anchor: Date?) {
+        let now = Date()
+        let newSpan = (span * factor).clamped(to: Self.spanRange)
+        guard !live, let anchor else {
+            span = newSpan
+            return
+        }
+        let right = visibleEnd(now)
+        let fromRight = right.timeIntervalSince(anchor) / span
+        span = newSpan
+        setEnd(anchor.addingTimeInterval(fromRight * newSpan), now: now)
+    }
+
+    func fit() {
+        let now = Date()
+        span = max(60, now.timeIntervalSince(first() ?? now)).clamped(to: Self.spanRange)
+        end = now
+        live = false
+    }
+
+    /// The moment under a point in window coordinates.
+    func time(atWindowX x: CGFloat) -> Date {
+        let f = Double((x - chartsFrame.minX) / max(plotWidth, 1)).clamped(to: 0...1)
+        return visibleEnd().addingTimeInterval(-span * (1 - f))
+    }
+
+    /// Trackpad swipe, Shift-scroll, ⌘-scroll, pinch over the charts; ← → and End in the window.
+    func startMonitoring() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .keyDown]) { [weak self] e in
+            guard let self, let w = e.window, w.title == "KA3005P", let content = w.contentView else { return e }
+            if e.type == .keyDown {
+                if w.firstResponder is NSText { return e }  // typing in a field
+                switch e.keyCode {
+                case 123: self.pan(by: -self.span / 4); return nil  // ←
+                case 124: self.pan(by: self.span / 4); return nil   // →
+                case 119: self.goLive(); return nil                 // End (fn-→)
+                default: return e
+                }
+            }
+            let p = CGPoint(x: e.locationInWindow.x, y: content.bounds.height - e.locationInWindow.y)
+            guard self.chartsFrame.contains(p) else { return e }
+            let pointer = self.time(atWindowX: p.x)
+            if e.type == .magnify {
+                self.zoom(by: 1 / max(0.2, 1 + e.magnification), around: pointer)
+                return nil
+            }
+            let dx = e.hasPreciseScrollingDeltas ? e.scrollingDeltaX : e.scrollingDeltaX * 10
+            let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 10
+            if e.modifierFlags.contains(.command) {
+                self.zoom(by: exp(-dy * 0.005), around: pointer)
+                return nil
+            }
+            guard abs(dx) > abs(dy) else { return e }
+            self.pan(by: -dx / max(self.plotWidth, 1) * self.span)
+            return nil
+        }
+    }
+
+    func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+
 struct ChartTab: View {
     @ObservedObject var m: PSUModel
-    @ObservedObject var ui: UIState  // holds the time range, which the tour watches
+    @ObservedObject var ui: UIState  // holds the chosen range, which the tour watches
     @StateObject private var prefs = ChartPrefs()
     @StateObject private var hover = ChartHover()
+    @StateObject private var view = ChartViewport()
 
     var body: some View {
-        let data = m.chartData(window: ui.chartWindow.seconds)
-        let axis = TimeAxis(window: ui.chartWindow.seconds, first: data.first?.t, now: Date())
+        let now = Date()
+        let end = view.visibleEnd(now)
+        let start = end.addingTimeInterval(-view.span)
+        let data = m.chartData(from: start, to: view.live ? nil : end)
+        let axis = TimeAxis(start: start, end: end, live: view.live, now: now)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Picker("Window", selection: $ui.chartWindow) {
-                    ForEach(ChartWindow.allCases) { Text($0.rawValue).tag($0) }
+                // A preset sets the zoom; Fit shows everything so far. None is selected after a
+                // pinch or ⌘-scroll to another width.
+                Picker("Range", selection: Binding<ChartWindow?>(
+                    get: { ChartWindow.allCases.first { $0.seconds == view.span } },
+                    set: { w in
+                        guard let w else { return }
+                        ui.chartWindow = w
+                        if let s = w.seconds { view.span = s } else { view.fit() }
+                    })) {
+                    ForEach(ChartWindow.allCases) { Text($0.label).tag(Optional($0)) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -492,35 +606,75 @@ struct ChartTab: View {
                 Spacer()
                 Button("Clear") { m.clearHistory() }
             }
-            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent, axis: axis, hover: hover)
-            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current, axis: axis, hover: hover)
-            if prefs.showPower {
-                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power, axis: axis, hover: hover)
+            VStack(alignment: .leading, spacing: 10) {
+                SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent, axis: axis, hover: hover, view: view)
+                SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current, axis: axis, hover: hover, view: view)
+                if prefs.showPower {
+                    SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power, axis: axis, hover: hover, view: view)
+                }
+            }
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { view.chartsFrame = g.frame(in: .global) }
+                    .onChange(of: g.frame(in: .global)) { _, f in view.chartsFrame = f }
+            })
+            .overlay(alignment: .topTrailing) {
+                if !view.live {
+                    Button { view.goLive() } label: { Label("Go Live", systemImage: "forward.end.fill") }
+                        .buttonStyle(.borderedProminent)
+                        .help("Follow the newest readings again (End, or double-click a chart)")
+                        .padding(.trailing, 48)
+                }
             }
         }
+        .onAppear {
+            view.first = { [weak m] in m?.firstSampleTime }
+            if let s = ui.chartWindow.seconds { view.span = s } else { view.fit() }
+            view.startMonitoring()
+        }
+        .onDisappear { view.stopMonitoring() }
     }
 }
 
-/// The charts' time axis. A fixed range always spans the whole range, ending now, so new data
-/// enters at the right and scrolls left; "All" spans from the first reading. Marks sit at round
-/// steps counted back from now ("now", "−1 min", "−2 min" …), so they don't squeeze together as
-/// data comes in; the step only gets coarser when "All" grows past six of them.
+/// The charts' time axis. Live, it ends at now with marks counted back from it ("now",
+/// "−10 s", "−1 min" …); looking back, it shows clock times at round steps. The step is the
+/// smallest that gives at most six intervals, so marks never squeeze together.
 struct TimeAxis {
     let start: Date
     let end: Date
+    let live: Bool
+    let now: Date
     let step: TimeInterval
 
-    init(window: TimeInterval?, first: Date?, now: Date) {
-        end = now
-        let earliest = now.addingTimeInterval(-60)
-        start = window.map { now.addingTimeInterval(-$0) } ?? min(first ?? earliest, earliest)
-        let span = now.timeIntervalSince(start)
+    init(start: Date, end: Date, live: Bool, now: Date) {
+        self.start = start
+        self.end = end
+        self.live = live
+        self.now = now
+        let span = end.timeIntervalSince(start)
         step = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400, 28_800, 86_400]
             .first { span / $0 <= 6 } ?? 86_400
     }
 
     var marks: [Date] {
-        stride(from: 0, through: end.timeIntervalSince(start) + 0.001, by: step).map { end.addingTimeInterval(-$0) }
+        if live {
+            return stride(from: 0, through: end.timeIntervalSince(start) + 0.001, by: step).map { end.addingTimeInterval(-$0) }
+        }
+        let t0 = (start.timeIntervalSince1970 / step).rounded(.up) * step
+        return stride(from: t0, through: end.timeIntervalSince1970, by: step).map { Date(timeIntervalSince1970: $0) }
+    }
+
+    func label(_ d: Date) -> String {
+        if live { return Self.label(end.timeIntervalSince(d)) }
+        return step < 60
+            ? d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
+            : d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+    }
+
+    func anchor(_ d: Date) -> UnitPoint {
+        guard live else { return .top }
+        let ago = end.timeIntervalSince(d)
+        return ago < 0.5 ? .topTrailing : (ago > end.timeIntervalSince(start) - 0.5 ? .topLeading : .top)
     }
 
     static func label(_ ago: TimeInterval) -> String {
@@ -542,6 +696,7 @@ struct SeriesChart: View {
     let color: Color
     let axis: TimeAxis
     @ObservedObject var hover: ChartHover
+    let view: ChartViewport
 
     private var yDomain: ClosedRange<Double> {
         let values = data.map { $0[keyPath: value] }
@@ -596,7 +751,18 @@ struct SeriesChart: View {
             }
             .chartOverlay { proxy in
                 GeometryReader { geo in
+                    let plot = proxy.plotFrame.map { geo[$0] } ?? geo.frame(in: .local)
                     Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onAppear { view.plotWidth = plot.width }
+                        .onChange(of: plot.width) { _, w in view.plotWidth = w }
+                        // Drag to move through time; all charts follow. Double-click: Go Live.
+                        .gesture(DragGesture(minimumDistance: 3)
+                            .onChanged { g in
+                                if view.dragStart == nil { view.dragStart = view.visibleEnd() }
+                                view.setEnd(view.dragStart!.addingTimeInterval(-g.translation.width / max(plot.width, 1) * view.span))
+                            }
+                            .onEnded { _ in view.dragStart = nil })
+                        .onTapGesture(count: 2) { view.goLive() }
                         .onContinuousHover { phase in
                             switch phase {
                             case .active(let location):
@@ -639,10 +805,7 @@ struct SeriesChart: View {
                     // Centred on the mark; "now" at the right edge is right-aligned so it fits, and
                     // the leftmost mark left-aligned.
                     let d = mark.as(Date.self) ?? axis.end
-                    let ago = axis.end.timeIntervalSince(d)
-                    AxisValueLabel(anchor: ago < 0.5 ? .topTrailing : (ago > axis.end.timeIntervalSince(axis.start) - 0.5 ? .topLeading : .top)) {
-                        Text(TimeAxis.label(ago))
-                    }
+                    AxisValueLabel(anchor: axis.anchor(d)) { Text(axis.label(d)) }
                 }
             }
             .frame(minHeight: 110)
@@ -656,7 +819,7 @@ extension SeriesChart {
         let clock = s.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
         let mine = s[keyPath: value]
         return VStack(alignment: .leading, spacing: 2) {
-            Text("\(clock)  (\(TimeAxis.label(axis.end.timeIntervalSince(s.t))))")
+            Text("\(clock)  (\(TimeAxis.label(Date().timeIntervalSince(s.t))))")
                 .font(.caption2).foregroundStyle(.secondary)
             Text(String(format: unit == "A" ? "%.3f %@" : "%.2f %@", mine, unit))
                 .font(.callout.weight(.semibold).monospacedDigit())

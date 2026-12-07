@@ -78,7 +78,7 @@ enum Tour {
         TourStep(spots: [.output], title: "Output",
                  text: "Set the current limit first, then click OUTPUT to switch the output on. ⌘. switches it off immediately. This tour doesn't switch the output on."),
         TourStep(spots: [.tabs], tab: .chart, title: "Charts",
-                 text: "Voltage, current and power over time. To record readings to a CSV file, choose File › Start Logging.",
+                 text: "Voltage, current and power over time. Drag or swipe to look back, pinch to zoom, and click Go Live to follow the newest readings again. Hover for exact values.",
                  tryIt: "Choose a different time range, such as 1 min.",
                  done: { _, ui, b in ui.chartWindow != b.chartWindow }),
         TourStep(spots: [.tabs], tab: .sequence, title: "Sequences",

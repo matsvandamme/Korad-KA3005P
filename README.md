@@ -82,7 +82,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
 
 | Tab | What it does |
 |---|---|
-| **Chart** | Voltage, current and power over 1 min up to the full history |
+| **Chart** | Voltage, current and power. Drag or swipe to look back (24 h of history), pinch or ⌘-scroll to zoom, **Go Live** (or End, or double-click) to follow again; hover for exact values |
 | **Sequence** | A list of steps (volts, amps, seconds, output on/off), filled by hand or by the ramp generator. Optional loop and "output off at end" |
 | **Charger** | CC/CV battery charging. Enter the capacity in mAh and pick a rate, and the charge current, end current and time limit are filled in (see below) |
 | **Memories** | What's stored in M1–M5, and editing them. Every save is read back to check it |
