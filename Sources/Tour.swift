@@ -100,11 +100,11 @@ enum Tour {
 /// Window UI state shared with the tour: the selected tab, the chart range and the tour step.
 final class UIState: ObservableObject {
     // Restored at launch ("restore the previous state when your app restarts").
-    @Published var tab: MainTab { didSet { UserDefaults.standard.set(tab.rawValue, forKey: "tab") } }
-    @Published var chartWindow: ChartWindow { didSet { UserDefaults.standard.set(chartWindow.rawValue, forKey: "chartWindow") } }
+    @Published var tab: MainTab { didSet { Prefs.store.set(tab.rawValue, forKey: "tab") } }
+    @Published var chartWindow: ChartWindow { didSet { Prefs.store.set(chartWindow.rawValue, forKey: "chartWindow") } }
 
     init() {
-        let d = UserDefaults.standard
+        let d = Prefs.store
         tab = d.string(forKey: "tab").flatMap(MainTab.init(rawValue:)) ?? .chart
         chartWindow = d.string(forKey: "chartWindow").flatMap(ChartWindow.init(rawValue:)) ?? .m5
     }

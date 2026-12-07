@@ -100,7 +100,24 @@ struct Reading {
     var status: UInt8
 }
 
-final class KA3005P {
+/// What the app asks of a supply: the real one over its serial port, or the simulated one of
+/// demo mode (Simulator.swift). Called on the serial queue only.
+protocol PSUDevice: AnyObject {
+    func identify() throws -> String
+    func measure() throws -> Reading
+    func measure(stepping volts: () -> Double) throws -> Reading
+    func readAll() throws -> Reading
+    func setpoints() throws -> (Double, Double)
+    func setVoltage(_ v: Double) throws
+    func setCurrent(_ a: Double) throws
+    func setOutput(_ on: Bool) throws
+    func setOVP(_ on: Bool) throws
+    func setOCP(_ on: Bool) throws
+    func recall(_ slot: Int) throws
+    func save(_ slot: Int) throws
+}
+
+final class KA3005P: PSUDevice {
     static let maxVolts = 30.0
     static let maxAmps = 5.0  // rated maximum (the firmware would accept up to 5.100 A)
 

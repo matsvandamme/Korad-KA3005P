@@ -19,7 +19,7 @@ enum MenuLabelMode: String, CaseIterable, Identifiable {
 }
 
 final class AppSettings: ObservableObject {
-    private let d = UserDefaults.standard
+    private let d = Prefs.store
 
     @Published var menuLabel: MenuLabelMode { didSet { d.set(menuLabel.rawValue, forKey: "menuLabel") } }
     @Published var showMenuBarItem: Bool { didSet { d.set(showMenuBarItem, forKey: "showMenuBarItem") } }

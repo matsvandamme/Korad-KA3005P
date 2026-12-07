@@ -57,6 +57,16 @@ final class PSUModel: ObservableObject {
     static let quickAmps = [0.05, 0.1, 0.5, 1.0, 2.0, 5.0]
     private static let historyCap = 600_000  // ~24 h at ~6.7 readings per second, ~35 MB
 
+    // Demo mode: a simulated supply (Simulator.swift) stands in for the real one. Never
+    // remembered between launches, and no serial port is opened while it's on.
+    @Published private(set) var demo = Prefs.startInDemo
+    @Published private(set) var demoLoad = Prefs.startLoad
+    /// The real readings, set aside while demo mode fills the charts with simulated ones.
+    private var historyBeforeDemo: [Sample]?
+    /// Goes up when the supply being talked to changes (demo mode on or off). An answer from
+    /// the previous one that arrives afterwards is dropped instead of being taken for a reading.
+    private var deviceEpoch = 0
+
     // Connection
     @Published var ports: [String] = []
     @Published var selectedPort = ""
@@ -74,26 +84,26 @@ final class PSUModel: ObservableObject {
     @Published var cv = true
     // The supply can't report OVP or OCP, so the app keeps the last choice and sends it on
     // every connect: what's shown is then what the supply has.
-    @Published var ovp: Bool { didSet { UserDefaults.standard.set(ovp, forKey: "ovp") } }
-    @Published var ocp: Bool { didSet { UserDefaults.standard.set(ocp, forKey: "ocp") } }
+    @Published var ovp: Bool { didSet { Prefs.store.set(ovp, forKey: "ovp") } }
+    @Published var ocp: Bool { didSet { Prefs.store.set(ocp, forKey: "ocp") } }
 
     // Soft start / soft end: ramp the voltage up when the output is switched on, and down
     // before it's switched off
     static let rampSeconds = 0.2...60.0
-    @Published var softStart: Bool { didSet { UserDefaults.standard.set(softStart, forKey: "softStart") } }
+    @Published var softStart: Bool { didSet { Prefs.store.set(softStart, forKey: "softStart") } }
     @Published var softStartSeconds: Double {
         didSet {
             let c = softStartSeconds.clamped(to: Self.rampSeconds)
             if c != softStartSeconds { softStartSeconds = c; return }
-            UserDefaults.standard.set(softStartSeconds, forKey: "softStartSeconds")
+            Prefs.store.set(softStartSeconds, forKey: "softStartSeconds")
         }
     }
-    @Published var softEnd: Bool { didSet { UserDefaults.standard.set(softEnd, forKey: "softEnd") } }
+    @Published var softEnd: Bool { didSet { Prefs.store.set(softEnd, forKey: "softEnd") } }
     @Published var softEndSeconds: Double {
         didSet {
             let c = softEndSeconds.clamped(to: Self.rampSeconds)
             if c != softEndSeconds { softEndSeconds = c; return }
-            UserDefaults.standard.set(softEndSeconds, forKey: "softEndSeconds")
+            Prefs.store.set(softEndSeconds, forKey: "softEndSeconds")
         }
     }
     @Published private(set) var ramp: Ramp?
@@ -133,7 +143,7 @@ final class PSUModel: ObservableObject {
     }
     @Published var notificationsOn: Bool {
         didSet {
-            UserDefaults.standard.set(notificationsOn, forKey: "notifications")
+            Prefs.store.set(notificationsOn, forKey: "notifications")
             if notificationsOn { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
         }
     }
@@ -160,7 +170,7 @@ final class PSUModel: ObservableObject {
     var mode: String { outputOn ? (cv ? "CV" : "CC") : "OFF" }
 
     private let queue = DispatchQueue(label: "ka3005p.serial")
-    private var psu: KA3005P?  // queue only
+    private var psu: (any PSUDevice)?  // queue only
     private var timer: Timer?
     private var pollInFlight = false
     private var pollCount = 0
@@ -184,7 +194,7 @@ final class PSUModel: ObservableObject {
     var chargeChecked = false  // first-reading checks (over-discharge, above storage level) done
 
     init() {
-        let d = UserDefaults.standard
+        let d = Prefs.store
         // Factory settings until the user picks something.
         ovp = d.object(forKey: "ovp") as? Bool ?? false
         ocp = d.object(forKey: "ocp") as? Bool ?? false
@@ -197,7 +207,8 @@ final class PSUModel: ObservableObject {
         // Clamped here because didSet doesn't run in init (a saved 5.1 A limit comes down to 5 A).
         limits = (PSUModel.load("limits") ?? Limits()).clamped()
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
-        notificationsOn = UserDefaults.standard.bool(forKey: "notifications")
+        notificationsOn = Prefs.store.bool(forKey: "notifications")
+        if let hours = Prefs.startHistoryHours { history = Self.madeUpHistory(hours: min(hours, 24)) }
         refreshPorts()
         // A reading cycle (VOUT, IOUT, STATUS) takes ~0.12 s, so this polls about 6 times a second.
         let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
@@ -208,11 +219,11 @@ final class PSUModel: ObservableObject {
     // MARK: Persistence
 
     func persist<T: Encodable>(_ value: T, _ key: String) {
-        if let d = try? JSONEncoder().encode(value) { UserDefaults.standard.set(d, forKey: key) }
+        if let d = try? JSONEncoder().encode(value) { Prefs.store.set(d, forKey: key) }
     }
 
     private static func load<T: Decodable>(_ key: String) -> T? {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+        Prefs.store.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
     // MARK: Connection
@@ -229,6 +240,7 @@ final class PSUModel: ObservableObject {
     /// Finds the supply among the serial ports. Only a port that looks like a KA3005P is ever
     /// opened: opening another board's port can reset it.
     func refreshPorts() {
+        if Prefs.testCopy { return }  // a test copy never sees, so never opens, a real port
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
         let found = names.filter { $0.hasPrefix("cu.usbmodem") }.sorted().map { "/dev/" + $0 }
         if found != ports {
@@ -243,7 +255,7 @@ final class PSUModel: ObservableObject {
             if let d = usbDevice(p) { devices[p] = d }
         }
         if devices != portDevices { portDevices = devices }  // publish only real changes
-        if connected, ports.contains(selectedPort) { return }
+        if connected, !demo, ports.contains(selectedPort) { return }
         let supply = ports.first { Self.isKorad($0, portDevices[$0]) && !notKoradPorts.contains($0) } ?? ""
         if supply != selectedPort { selectedPort = supply }
     }
@@ -251,9 +263,17 @@ final class PSUModel: ObservableObject {
     private func open(_ path: String) {
         connecting = true
         let (ovp, ocp) = (self.ovp, self.ocp)
+        let (demo, load, epoch) = (self.demo, demoLoad, deviceEpoch)
         queue.async {
             do {
-                let dev = try KA3005P(path: path)
+                let dev: any PSUDevice
+                if demo {
+                    let sim = SimulatedPSU()
+                    sim.load = load
+                    dev = sim
+                } else {
+                    dev = try KA3005P(path: path)
+                }
                 // Just after it's plugged in or switched on, the supply answers *IDN? with nothing
                 // for a moment: that means "not ready yet", not "not a Korad".
                 var id = try dev.identify()
@@ -269,8 +289,13 @@ final class PSUModel: ObservableObject {
                 let r = try dev.readAll()
                 self.psu = dev
                 DispatchQueue.main.async {
+                    // Demo mode was switched on or off while this was connecting: drop it.
+                    guard epoch == self.deviceEpoch else {
+                        self.queue.async { if self.psu === dev { self.psu = nil } }
+                        return
+                    }
                     self.connecting = false
-                    self.selectedPort = path
+                    if !demo { self.selectedPort = path }
                     self.idn = id
                     self.error = nil
                     self.lastSample = nil
@@ -278,6 +303,7 @@ final class PSUModel: ObservableObject {
                 }
             } catch {
                 DispatchQueue.main.async {
+                    guard epoch == self.deviceEpoch else { return }
                     self.connecting = false
                     self.error = error.localizedDescription
                     // Skip a port that clearly answered as something else, but never one with the
@@ -288,6 +314,84 @@ final class PSUModel: ObservableObject {
                     self.nextRetry = Date().addingTimeInterval(2)
                 }
             }
+        }
+    }
+
+    // MARK: Demo mode
+
+    /// Readings for a test copy to start with (KA3005P_DEMO_HISTORY): a board that idles with
+    /// bursts, the voltage changed every ten minutes, a ten-minute break every three hours.
+    private static func madeUpHistory(hours: Double) -> [Sample] {
+        let step = 0.15, now = Date()
+        let count = Int(hours * 3600 / step)
+        var out: [Sample] = []
+        out.reserveCapacity(count)
+        var ah = 0.0, wh = 0.0
+        for k in 0..<count {
+            let ago = Double(count - k) * step
+            let t = Double(k) * step
+            if t.truncatingRemainder(dividingBy: 10_800) > 10_200 { continue }  // switched off for a while
+            let v = [3.3, 5.0, 9.0, 12.0][Int(t / 600) % 4]
+            let watts = (t.truncatingRemainder(dividingBy: 4) < 0.6 ? 2.4 : 0.6) * (1 + 0.08 * sin(t / 7))
+            let i = ((watts / v) * 1000).rounded() / 1000
+            ah += i * step / 3600
+            wh += v * i * step / 3600
+            out.append(Sample(t: now.addingTimeInterval(-ago), v: v, i: i, mode: "CV", ah: ah, wh: wh))
+        }
+        return out
+    }
+
+    /// A real supply is plugged in (found among the ports), whether or not demo mode is on.
+    var supplyFound: Bool { !selectedPort.isEmpty }
+
+    /// Switches between the simulated supply and looking for a real one. Refused while a real
+    /// supply is connected: its output would be left on with nothing watching it.
+    func setDemo(_ on: Bool) {
+        guard on != demo else { return }
+        if on, connected { message = "Demo mode is for when no supply is connected"; return }
+        deviceEpoch += 1
+        connecting = false
+        // Whatever was running ran on the supply that's going away.
+        if seqRunning { seqRunning = false; seqIndex = nil }
+        if chargeActive { chargePhase = .stopped; chargeNote = on ? nil : "Demo mode ended" }
+        if logging { stopLogging() }
+        ramp = nil
+        demo = on
+        queue.async { self.psu = nil }
+        idn = nil
+        error = nil
+        lastTrip = nil
+        message = nil
+        outputOn = false
+        cv = true
+        vout = 0
+        iout = 0
+        outputOnSince = nil
+        lastSample = nil
+        confirmedOn = false
+        expectingOff = false
+        pollInFlight = false
+        memories = Array(repeating: nil, count: 5)
+        resetTotals()
+        // The charts show one or the other, never simulated readings among real ones.
+        if on {
+            historyBeforeDemo = history
+            history = []
+        } else {
+            history = historyBeforeDemo ?? []
+            historyBeforeDemo = nil
+            nextRetry = .distantPast
+        }
+        historyRevision &+= 1
+    }
+
+    /// What is connected to the simulated supply.
+    func setDemoLoad(_ load: DemoLoad) {
+        guard load != demoLoad else { return }
+        demoLoad = load
+        run { dev in
+            (dev as? SimulatedPSU)?.load = load
+            return nil
         }
     }
 
@@ -323,6 +427,8 @@ final class PSUModel: ObservableObject {
             // Re-read setpoints now and then in case someone turns the front-panel knob.
             let full = pollCount % 4 == 0
             run({ full ? try $0.readAll() : try $0.measure() }) { _ in self.pollInFlight = false }
+        } else if !connecting, demo {
+            open("demo")
         } else if !connecting, !selectedPort.isEmpty, Date() > nextRetry {
             // Connect whenever the supply is there: at launch, after it's plugged in, after a lost link.
             open(selectedPort)
@@ -330,18 +436,21 @@ final class PSUModel: ObservableObject {
     }
 
     /// Runs `body` on the serial queue, ingests its reading on main, then calls `done` with an error or nil.
-    func run(_ body: @escaping (KA3005P) throws -> Reading?, done: Done? = nil) {
+    func run(_ body: @escaping (any PSUDevice) throws -> Reading?, done: Done? = nil) {
+        let epoch = deviceEpoch
         queue.async {
             guard let dev = self.psu else { DispatchQueue.main.async { done?("Not connected") }; return }
             do {
                 let r = try body(dev)
                 DispatchQueue.main.async {
+                    guard epoch == self.deviceEpoch else { done?("Not connected"); return }
                     if let r { self.ingest(r) }
                     done?(nil)
                 }
             } catch {
                 self.psu = nil
                 DispatchQueue.main.async {
+                    guard epoch == self.deviceEpoch else { done?("Not connected"); return }
                     self.lost(error)
                     done?(error.localizedDescription)
                 }
@@ -582,11 +691,11 @@ final class PSUModel: ObservableObject {
         if outputOn, !wasOn {
             outputOnSince = now
             overSince = nil
-            Shared.webhooks.send(title: "Output on", message: String(format: "Set to %.2f V, %.3f A.", vset, iset), event: "output_on")
+            if !demo { Shared.webhooks.send(title: "Output on", message: String(format: "Set to %.2f V, %.3f A.", vset, iset), event: "output_on") }
         }
         if wasOn, !outputOn {
             outputOnSince = nil
-            Shared.webhooks.send(title: "Output off", message: "The output is off.", event: "output_off")
+            if !demo { Shared.webhooks.send(title: "Output off", message: "The output is off.", event: "output_off") }
         }
 
         // STATUS is one raw byte with nothing to validate it against, so a single odd
@@ -748,7 +857,7 @@ final class PSUModel: ObservableObject {
 
     static var logDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("KA3005P/logs", isDirectory: true)
+            .appendingPathComponent("\(Prefs.supportFolder)/logs", isDirectory: true)
     }
 
     func startLogging() {
@@ -756,7 +865,7 @@ final class PSUModel: ObservableObject {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss"
-        let url = dir.appendingPathComponent("ka3005p-\(f.string(from: Date())).csv")
+        let url = dir.appendingPathComponent("ka3005p-\(demo ? "demo-" : "")\(f.string(from: Date())).csv")
         FileManager.default.createFile(atPath: url.path, contents: Data(Self.csvHeader.utf8))
         guard let h = try? FileHandle(forWritingTo: url), (try? h.seekToEnd()) != nil else { message = "Can't write \(url.path)"; return }
         logHandle = h
@@ -825,6 +934,7 @@ final class PSUModel: ObservableObject {
     // MARK: Notifications
 
     func post(_ title: String, _ body: String) {
+        guard !demo else { return }  // nothing real happened: no notification, no webhook
         Shared.webhooks.send(title: title, message: body)
         guard notificationsOn else { return }
         let c = UNMutableNotificationContent()
@@ -920,8 +1030,9 @@ final class PSUModel: ObservableObject {
     func statusDict() -> [String: Any] {
         [
             "connected": connected,
+            "demo": demo,
             "idn": idn ?? NSNull(),
-            "port": selectedPort,
+            "port": demo ? "demo" : selectedPort,
             "set_volts": vset,
             "set_amps": iset,
             "volts": vout,

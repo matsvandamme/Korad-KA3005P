@@ -86,9 +86,18 @@ struct ConnectionBar: View {
             }
             }
             .tourSpot(.connection)
+            if m.demo {
+                DemoBar(m: m)
+            } else if !m.connected, !m.connecting, !m.supplyFound {
+                Button("Try Demo Mode") { m.setDemo(true) }
+                    .controlSize(.small)
+                    .help("Try the app with a simulated supply")
+            }
             Spacer()
             // Connecting is automatic; this only says where.
-            if !m.selectedPort.isEmpty {
+            if m.demo {
+                Text("Simulated supply").font(.caption).foregroundStyle(.secondary)
+            } else if !m.selectedPort.isEmpty {
                 Text(m.selectedPort.replacingOccurrences(of: "/dev/cu.", with: ""))
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
@@ -102,6 +111,35 @@ struct ConnectionBar: View {
 
 enum SetpointField: Hashable {
     case volts, amps
+}
+
+/// Shown beside the connection status in demo mode: a badge that can't be missed, what the
+/// simulated supply is connected to, and the way out.
+struct DemoBar: View {
+    @ObservedObject var m: PSUModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label("Demo", systemImage: "theatermasks")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Brand.power.opacity(0.25)))
+                .overlay(Capsule().stroke(Brand.power, lineWidth: 1))
+                .help("A simulated supply: nothing real is being controlled")
+                .accessibilityLabel("Demo mode, simulated supply")
+            Picker("Simulated load", selection: Binding(get: { m.demoLoad }, set: { m.setDemoLoad($0) })) {
+                ForEach(DemoLoad.allCases) { Text($0.label).tag($0) }
+            }
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .help("What is connected to the simulated supply")
+            Button(m.supplyFound ? "Connect to the Supply" : "Exit Demo Mode") { m.setDemo(false) }
+                .controlSize(.small)
+                .help(m.supplyFound ? "A supply was found: leave demo mode and connect to it" : "Go back to looking for a supply")
+        }
+    }
 }
 
 struct ControlPanel: View {
@@ -465,8 +503,8 @@ final class ChartHover: ObservableObject {
 }
 
 final class ChartPrefs: ObservableObject {
-    @Published var showPower = UserDefaults.standard.object(forKey: "showPower") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showPower, forKey: "showPower") }
+    @Published var showPower = Prefs.store.object(forKey: "showPower") as? Bool ?? true {
+        didSet { Prefs.store.set(showPower, forKey: "showPower") }
     }
     @Published var confirmClear = false
 }
@@ -650,10 +688,16 @@ struct ChartTab: View {
             .background(WindowReader { [weak view] in view?.window = $0 })
             .overlay {
                 if m.history.isEmpty {
-                    ContentUnavailableView("No Readings Yet", systemImage: "chart.xyaxis.line",
-                                           description: Text(m.connected ? "Readings appear here as they arrive."
-                                                                         : "Readings appear here once the supply is connected."))
-                        .allowsHitTesting(false)
+                    ContentUnavailableView {
+                        Label("No Readings Yet", systemImage: "chart.xyaxis.line")
+                    } description: {
+                        Text(m.connected ? "Readings appear here as they arrive."
+                                         : "Readings appear here once the supply is connected.")
+                    } actions: {
+                        if !m.connected, !m.connecting, !m.demo, !m.supplyFound {
+                            Button("Try Demo Mode") { m.setDemo(true) }
+                        }
+                    }
                 }
             }
             .overlay(alignment: .topTrailing) {

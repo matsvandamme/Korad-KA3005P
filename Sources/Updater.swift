@@ -32,7 +32,7 @@ final class Updater: ObservableObject {
     }
 
     private let env = ProcessInfo.processInfo.environment
-    private let d = UserDefaults.standard
+    private let d = Prefs.store
 
     var currentVersion: String {
         env["KA3005P_VERSION_OVERRIDE"] ?? Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -43,6 +43,7 @@ final class Updater: ObservableObject {
 
     func checkOnLaunch() {
         if testRun { return check(userInitiated: false) }
+        if Prefs.testCopy { return }  // a test copy doesn't look for updates by itself
         guard Shared.settings.checkForUpdates else { return }
         if let last = d.object(forKey: "lastUpdateCheck") as? Date, Date().timeIntervalSince(last) < 86_400 { return }
         check(userInitiated: false)
@@ -142,7 +143,7 @@ final class Updater: ObservableObject {
 
     func install(_ r: Release) {
         // Same rule as build.sh: the limits and cut-offs would stop watching a live output.
-        guard !Shared.model.outputOn else {
+        guard !Shared.model.outputOn || Shared.model.demo else {  // a simulated output needs no watching
             alert("Switch the output off first", "The app's limits and cut-offs can't watch the output while it's being replaced.")
             return
         }
@@ -200,7 +201,7 @@ final class Updater: ObservableObject {
     /// A detached script waits for this app to quit, swaps the bundles (putting the old one
     /// back if that fails) and opens the new one.
     private func swap(in new: URL, at dest: URL, testing: Bool) {
-        guard testing || !Shared.model.outputOn else {  // switched on during the download
+        guard testing || !Shared.model.outputOn || Shared.model.demo else {  // switched on during the download
             statusLine = "Update downloaded but not installed: the output is on"
             alert("Switch the output off first", "The update is ready; check for updates again once the output is off.")
             return

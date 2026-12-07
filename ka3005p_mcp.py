@@ -368,7 +368,10 @@ def backend():
 def snapshot(psu, via):
     if via == "app":
         s = psu.call("GET", "/status")
-        s["via"] = "KA3005P.app (soft limits apply)"
+        if s.get("demo"):
+            s["via"] = "KA3005P.app in DEMO MODE: a simulated supply, no real supply is being controlled"
+        else:
+            s["via"] = "KA3005P.app (soft limits apply)"
         return s
     vset, iset = psu.setpoints()
     vout, iout = psu.measure()

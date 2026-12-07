@@ -91,7 +91,9 @@ if pgrep -xq KA3005P; then
     # Quitting the app leaves the supply's output as it is, but its soft limits and
     # cut-offs stop watching it until the new app is up. Don't do that unannounced.
     STATUS=$(curl -s --max-time 2 "http://127.0.0.1:${KA3005P_API_PORT:-53005}/status" || true)
-    if [ "$FORCE" = 0 ] && printf '%s' "$STATUS" | grep -q '"output" *: *true'; then
+    # In demo mode the output is a simulated one: nothing real to leave unwatched.
+    if [ "$FORCE" = 0 ] && printf '%s' "$STATUS" | grep -q '"output" *: *true' &&
+        ! printf '%s' "$STATUS" | grep -q '"demo" *: *true'; then
         echo "Not installed: KA3005P is running and the supply's output is ON." >&2
         echo "Turn the output off and run ./build.sh again, or use --force." >&2
         exit 1

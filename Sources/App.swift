@@ -85,6 +85,7 @@ final class MenuState: ObservableObject {
         var ovp = false, ocp = false, softStart = false, softEnd = false
         var logging = false
         var canExport = false
+        var demo = false, demoLoad = DemoLoad.board
     }
 
     @Published private(set) var snapshot = Snapshot()
@@ -103,7 +104,8 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging, canExport: !m.history.isEmpty && !m.exporting)
+                 logging: m.logging, canExport: !m.history.isEmpty && !m.exporting,
+                 demo: m.demo, demoLoad: m.demoLoad)
     }
 }
 
@@ -141,6 +143,17 @@ struct SupplyMenu: View {
             .disabled(!m.connected)
         Toggle("Soft Start", isOn: Binding(get: { m.softStart }, set: { m.softStart = $0 }))
         Toggle("Soft End", isOn: Binding(get: { m.softEnd }, set: { m.softEnd = $0 }))
+        Divider()
+        // A simulated supply, for trying the app without one. Not offered while a real supply
+        // is connected.
+        Toggle("Demo Mode", isOn: Binding(get: { m.demo }, set: { m.setDemo($0) }))
+            .disabled(m.connected && !m.demo)
+        if menu.snapshot.demo {
+            Picker("Simulated Load", selection: Binding(get: { m.demoLoad }, set: { m.setDemoLoad($0) })) {
+                ForEach(DemoLoad.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.inline)
+        }
     }
 
     private func focus(_ field: SetpointField) {

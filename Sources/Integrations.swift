@@ -242,7 +242,7 @@ enum WebhookFormat: String, CaseIterable, Identifiable {
 /// Posts supply events (cut-offs, current limit, charge and sequence results, USB loss, and
 /// optionally output on/off) to a URL you choose.
 final class Webhooks: ObservableObject {
-    private let d = UserDefaults.standard
+    private let d = Prefs.store
 
     @Published var enabled: Bool { didSet { d.set(enabled, forKey: "webhookOn") } }
     @Published var url: String { didSet { d.set(url, forKey: "webhookURL") } }

@@ -69,6 +69,8 @@ Everything uses the standard library only: no Xcode, no pip packages.
 
 ## The app
 
+**No supply at hand?** Click **Try Demo Mode** in the window, or choose **Supply › Demo Mode**, to use the app with a simulated supply: a circuit board that draws bursts of current, a resistor, a Li-ion cell you can charge, a short circuit, or nothing. A **Demo** badge shows while it's on. No real supply is controlled, and no notifications or webhooks are sent. Demo mode isn't offered while a supply is connected.
+
 ### Front panel
 
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works. **Max** jumps to the soft limit; for voltage only while the output is off.
@@ -206,7 +208,7 @@ curl -X POST -H 'Content-Type: application/json' -d '{"volts": 5, "amps": 0.5}' 
 
 | Endpoint | Body |
 |---|---|
-| `GET /status` | |
+| `GET /status` | (`"demo": true` while the simulated supply of demo mode is in use) |
 | `GET /history?seconds=60` | |
 | `POST /set` | `{"volts": 5, "amps": 0.5}` (either or both) |
 | `POST /output` | `{"on": true}` (soft start applies when switching on, off is immediate; `"soft": true/false` overrides) |
@@ -251,6 +253,13 @@ open /Applications/KA3005P.app
 `build.sh` builds the app into `build/` and installs it in `/Applications`. If the app is already running, it quits it and relaunches the new version. It refuses while the supply's output is on, because the app's limits and cut-offs would stop watching the output during the swap. Options: `--force` overrides that, `--no-install` only builds, and `--release` makes a universal zip.
 
 `./test.sh` builds and runs the small test programs in `Tests/`.
+
+To run a test copy beside the installed app, start the built app with `KA3005P_DEMO=1`: it starts in demo mode with its own settings, logs folder and API port (53999), and never looks at the serial ports. `KA3005P_DEMO_LOAD=battery` chooses the simulated load and `KA3005P_DEMO_HISTORY=24` starts with a day of made-up readings.
+
+```sh
+./build.sh --no-install
+open -n build/KA3005P.app --env KA3005P_DEMO=1
+```
 
 ## Protocol notes
 

@@ -9,7 +9,8 @@ import Foundation
 import Network
 
 final class APIServer {
-    static let port: UInt16 = UInt16(ProcessInfo.processInfo.environment["KA3005P_API_PORT"] ?? "") ?? 53005
+    /// A test copy (KA3005P_DEMO=1) gets its own port, so it can run beside the installed app.
+    static let port: UInt16 = UInt16(ProcessInfo.processInfo.environment["KA3005P_API_PORT"] ?? "") ?? (Prefs.testCopy ? 53999 : 53005)
 
     private let model: PSUModel
     private let queue = DispatchQueue(label: "ka3005p.api")

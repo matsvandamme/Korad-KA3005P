@@ -37,6 +37,8 @@ enum Manual {
 
             The app connects whenever the supply is plugged in, and reconnects by itself if the USB link drops. It only opens a port that belongs to a KA3005P, so other USB devices are left alone.
 
+            **No supply at hand?** Click **Try Demo Mode** (or choose **Supply › Demo Mode**) to use the app with a simulated supply. A **Demo** badge shows while it is on, and you can choose what the simulated supply is connected to: a circuit board, a resistor, a Li-ion cell, a short circuit or nothing. No real supply is controlled in demo mode, and no notifications or webhooks are sent. Demo mode isn't available while a supply is connected.
+
             While the app is connected it has exclusive use of the USB port. The command-line tool and the MCP server then send their commands through the app, so the app's limits also apply to them.
 
             Closing the window doesn't quit the app; it keeps running in the menu bar. To quit, choose **KA3005P › Quit KA3005P** or click **Quit** in the menu bar panel.
