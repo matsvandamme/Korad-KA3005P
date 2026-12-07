@@ -459,6 +459,12 @@ enum ChartWindow: String, CaseIterable, Identifiable {
     }
 }
 
+/// Where the pointer is over the charts: the moment it points at, and which chart it's over.
+final class ChartHover: ObservableObject {
+    @Published var time: Date?
+    @Published var chart: String?
+}
+
 final class ChartPrefs: ObservableObject {
     @Published var showPower = UserDefaults.standard.object(forKey: "showPower") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showPower, forKey: "showPower") }
@@ -469,6 +475,7 @@ struct ChartTab: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var ui: UIState  // holds the time range, which the tour watches
     @StateObject private var prefs = ChartPrefs()
+    @StateObject private var hover = ChartHover()
 
     var body: some View {
         let data = m.chartData(window: ui.chartWindow.seconds)
@@ -485,10 +492,10 @@ struct ChartTab: View {
                 Spacer()
                 Button("Clear") { m.clearHistory() }
             }
-            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent, axis: axis)
-            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current, axis: axis)
+            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent, axis: axis, hover: hover)
+            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current, axis: axis, hover: hover)
             if prefs.showPower {
-                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power, axis: axis)
+                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power, axis: axis, hover: hover)
             }
         }
     }
@@ -534,6 +541,27 @@ struct SeriesChart: View {
     let value: KeyPath<Sample, Double>
     let color: Color
     let axis: TimeAxis
+    @ObservedObject var hover: ChartHover
+
+    private var yDomain: ClosedRange<Double> {
+        let values = data.map { $0[keyPath: value] }
+        let lo = min(values.min() ?? 0, 0)
+        let hi = values.max() ?? 0
+        let minimumSpan = unit == "A" ? 0.01 : (unit == "W" ? 0.1 : 1)
+        return lo...max(hi, lo + minimumSpan)
+    }
+
+    /// The reading nearest the hovered moment, if the pointer is over a chart.
+    private var hovered: Sample? {
+        guard let t = hover.time, !data.isEmpty else { return nil }
+        var lo = 0, hi = data.count - 1
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if data[mid].t < t { lo = mid + 1 } else { hi = mid }
+        }
+        if lo > 0, t.timeIntervalSince(data[lo - 1].t) < data[lo].t.timeIntervalSince(t) { lo -= 1 }
+        return data[lo]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -545,11 +573,49 @@ struct SeriesChart: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Chart(data, id: \.t) { s in
-                LineMark(x: .value("Time", s.t), y: .value(unit, s[keyPath: value]))
-                    .foregroundStyle(color)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+            let h = hovered
+            Chart {
+                ForEach(data, id: \.t) { s in
+                    LineMark(x: .value("Time", s.t), y: .value(unit, s[keyPath: value]))
+                        .foregroundStyle(color)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5))
+                }
+                // Linked crosshair: the same moment on every chart, the readout on the hovered one.
+                if let h {
+                    RuleMark(x: .value("Time", h.t))
+                        .foregroundStyle(Color.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .annotation(position: .top, spacing: 4,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                            if hover.chart == title { readout(h) }
+                        }
+                    PointMark(x: .value("Time", h.t), y: .value(unit, h[keyPath: value]))
+                        .foregroundStyle(color)
+                        .symbolSize(30)
+                }
             }
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                let origin = proxy.plotFrame.map { geo[$0].origin } ?? .zero
+                                hover.time = proxy.value(atX: location.x - origin.x, as: Date.self)
+                                hover.chart = title
+                            case .ended:
+                                if hover.chart == title {
+                                    hover.time = nil
+                                    hover.chart = nil
+                                }
+                            }
+                        }
+                }
+            }
+            // Never a zero-height range: a flat trace (e.g. 0 A) would get no scale labels, and
+            // without that label column the plot widens and its times no longer line up with the
+            // other charts, which the linked hover line relies on.
+            .chartYScale(domain: yDomain)
             .chartYAxisLabel(unit)
             // Fixed-width axis labels: otherwise the plot area resizes (and everything in it
             // jumps sideways) whenever a rescale changes the label widths, e.g. "5" -> "12.5".
@@ -581,6 +647,30 @@ struct SeriesChart: View {
             }
             .frame(minHeight: 110)
         }
+    }
+}
+
+extension SeriesChart {
+    /// The hover readout: this chart's value first, then the other values, mode and totals.
+    func readout(_ s: Sample) -> some View {
+        let clock = s.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
+        let mine = s[keyPath: value]
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("\(clock)  (\(TimeAxis.label(axis.end.timeIntervalSince(s.t))))")
+                .font(.caption2).foregroundStyle(.secondary)
+            Text(String(format: unit == "A" ? "%.3f %@" : "%.2f %@", mine, unit))
+                .font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(color)
+            Text(String(format: "%.2f V   %.3f A   %.2f W", s.v, s.i, s.p))
+                .font(.caption.monospacedDigit())
+            Text(String(format: "%@   %.4f Ah   %.4f Wh", s.mode.isEmpty ? "–" : s.mode, s.ah, s.wh))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Brand.card))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
+        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
     }
 }
 

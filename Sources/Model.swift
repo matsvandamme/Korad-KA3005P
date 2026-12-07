@@ -10,6 +10,10 @@ struct Sample {
     let t: Date
     let v: Double
     let i: Double
+    // For the chart's hover readout: mode and running totals at that moment.
+    var mode = ""  // "CV", "CC" or "OFF"
+    var ah = 0.0
+    var wh = 0.0
     var p: Double { v * i }
 }
 
@@ -558,7 +562,7 @@ final class PSUModel: ObservableObject {
             }
         }
         lastSample = now
-        history.append(Sample(t: now, v: vout, i: iout))
+        history.append(Sample(t: now, v: vout, i: iout, mode: mode, ah: ah, wh: wh))
         if history.count > Self.historyCap { history.removeFirst(Self.historyCap / 10) }
         writeLogRow(now)
 
