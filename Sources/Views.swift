@@ -750,7 +750,7 @@ struct SeriesChart: View {
                         .foregroundStyle(Color.secondary)
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .annotation(position: .top, spacing: 4,
-                                    overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                                    overflowResolution: .init(x: .fit(to: .plot), y: .fit(to: .plot))) {
                             if hover.chart == title { readout(h) }
                         }
                     PointMark(x: .value("Time", axis.x(h.t)), y: .value(unit, h[keyPath: value]))
@@ -791,6 +791,9 @@ struct SeriesChart: View {
             // without that label column the plot widens and its times no longer line up with the
             // other charts, which the linked hover line relies on.
             .chartYScale(domain: yDomain)
+            // Charts draws marks outside the scale's domain too: a reading just older than the
+            // left edge (or after a gap) would draw its line out over the controls beside it.
+            .chartPlotStyle { $0.clipped() }
             .chartYAxisLabel(unit)
             // Fixed-width axis labels: otherwise the plot area resizes (and everything in it
             // jumps sideways) whenever a rescale changes the label widths, e.g. "5" -> "12.5".
