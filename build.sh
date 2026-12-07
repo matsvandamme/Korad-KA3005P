@@ -9,8 +9,8 @@
 set -e
 cd "$(dirname "$0")"
 
-VERSION=2.14.0
-BUILD_NUMBER=22
+VERSION=3.0.0
+BUILD_NUMBER=23
 
 INSTALL=1
 FORCE=0
@@ -48,7 +48,7 @@ else
     swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14.0" Sources/*.swift -o "$APP/Contents/MacOS/KA3005P"
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-# The CLI and MCP server ship inside the app, so "Add" in the Log & API tab can point at them.
+# The CLI and MCP server ship inside the app, so "Add" in Settings › Integrations can point at them.
 cp ka3005p.py ka3005p_mcp.py "$APP/Contents/Resources/"
 # Shown by the standard About window.
 cp Resources/Credits.html "$APP/Contents/Resources/"
