@@ -11,7 +11,7 @@ enum MainTab: String, Hashable {
 
 /// Parts of the window the tour can highlight.
 enum TourSpot: Hashable {
-    case connection, meters, setpoints, quick, protection, soft, output, tabs, appearance
+    case connection, meters, setpoints, quick, protection, soft, output, tabs
 }
 
 struct TourAnchors: PreferenceKey {
@@ -32,14 +32,12 @@ struct TourSnapshot {
     var vset = 0.0, iset = 0.0
     var softStart = false, softEnd = false
     var limits = Limits()
-    var appearance = Appearance.auto
     var chartWindow = ChartWindow.m5
 
     init() {}
     init(_ m: PSUModel, _ ui: UIState) {
         (vset, iset, softStart, softEnd) = (m.vset, m.iset, m.softStart, m.softEnd)
         limits = m.limits
-        appearance = m.appearance
         chartWindow = ui.chartWindow
     }
 }
@@ -63,8 +61,8 @@ enum Tour {
         TourStep(title: "Welcome to KA3005P",
                  text: "This tour shows the main controls in about a minute. Each step highlights one part of the window, which you can try out. You can skip the tour and take it again later from Help › Take the Tour."),
         TourStep(spots: [.connection], title: "Connection",
-                 text: "The app connects to the supply over USB automatically. When it is connected, the supply's name is shown with a green dot.",
-                 tryIt: "Check that the dot is green. If it isn't, choose \"USB Virtual COM\" from the port menu and click Connect.",
+                 text: "The app connects to the supply by itself whenever it's plugged in over USB, and reconnects if the link drops. When it's connected, the supply's name is shown with a green dot.",
+                 tryIt: "Check that the dot is green. If it isn't, check the USB cable and that the supply is switched on.",
                  done: { m, _, _ in m.connected }),
         TourStep(spots: [.meters], title: "Readings",
                  text: "The measured output voltage and current, updated about five times a second. The value in control is outlined: blue in constant voltage (CV), red when the supply limits the current (CC)."),
@@ -91,10 +89,6 @@ enum Tour {
                  text: "Soft limits cap the voltage and current that can be set. Cut-offs switch the output off after a time, on over-current, or at a charge or energy total. Changes take effect when you click Apply Changes.",
                  tryIt: "Change a setting and click Apply Changes.",
                  done: { m, _, b in m.limits != b.limits && m.limitsDraft == nil }),
-        TourStep(spots: [.appearance], title: "Appearance",
-                 text: "Choose Automatic to follow macOS, or keep the app in Light or Dark.",
-                 tryIt: "Click the Light or Dark button.",
-                 done: { m, _, b in m.appearance != b.appearance }),
         TourStep(title: "Menu bar",
                  text: "KA3005P can show the voltage and current in the menu bar, with quick controls when you click it, and ⚠︎ when the supply limits the current unexpectedly. You can change this later in Settings.",
                  menuBarChoice: true),

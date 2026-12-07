@@ -96,13 +96,7 @@ final class PSUModel: ObservableObject {
         }
     }
     @Published private(set) var ramp: Ramp?
-    @Published var appearance: Appearance {
-        didSet {
-            UserDefaults.standard.set(appearance.rawValue, forKey: "appearance")
-            appearance.apply()
-        }
-    }
-    @Published var portNames: [String: String] = [:]
+    @Published var portDevices: [String: USBDevice] = [:]
 
     // Memory editor: M1–M5 as last read from the supply (nil = not read yet)
     @Published var memories: [MemorySlot?] = Array(repeating: nil, count: 5)
@@ -165,8 +159,8 @@ final class PSUModel: ObservableObject {
     private var timer: Timer?
     private var pollInFlight = false
     private var pollCount = 0
-    private(set) var lastPath = ""
-    private var autoReconnect = false
+    /// Ports that answered *IDN? with something other than a Korad; skipped until they disappear.
+    private var notKoradPorts: Set<String> = []
     private var nextRetry = Date.distantPast
     private var lastSample: Date?
     private var overSince: Date?
@@ -190,9 +184,7 @@ final class PSUModel: ObservableObject {
         ocp = d.object(forKey: "ocp") as? Bool ?? false
         softStart = d.bool(forKey: "softStart")
         softStartSeconds = d.object(forKey: "softStartSeconds") as? Double ?? 1.0
-        // KA3005P_APPEARANCE=light|dark overrides the saved choice (screenshots, testing).
-        appearance = (ProcessInfo.processInfo.environment["KA3005P_APPEARANCE"] ?? d.string(forKey: "appearance"))
-            .flatMap(Appearance.init(rawValue:)) ?? .auto
+        d.removeObject(forKey: "appearance")  // the app follows macOS (was an app setting before 2.7)
         softEnd = d.bool(forKey: "softEnd")
         softEndSeconds = d.object(forKey: "softEndSeconds") as? Double ?? 1.0
         charge = PSUModel.load("charge") ?? ChargeSettings()
@@ -205,7 +197,6 @@ final class PSUModel: ObservableObject {
         let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        if selectedPort.contains("usbmodemNT") { connect() }
     }
 
     // MARK: Persistence
@@ -220,31 +211,25 @@ final class PSUModel: ObservableObject {
 
     // MARK: Connection
 
+    /// The KA3005P's USB IDs (vendor 0x0416, product 0x5011, "USB Virtual COM").
+    static func isKorad(_ path: String, _ device: USBDevice?) -> Bool {
+        if device?.vendorID == 0x0416, device?.productID == 0x5011 { return true }
+        return path.contains("usbmodemNT")  // the serial number in the port name, for other firmware
+    }
+
+    /// Finds the supply among the serial ports. Only a port that looks like a KA3005P is ever
+    /// opened: opening another board's port can reset it.
     func refreshPorts() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
         let found = names.filter { $0.hasPrefix("cu.usbmodem") }.sorted().map { "/dev/" + $0 }
         if found != ports {
             ports = found
-            portNames = Dictionary(uniqueKeysWithValues: found.compactMap { p in usbDeviceName(p).map { (p, $0) } })
+            portDevices = Dictionary(uniqueKeysWithValues: found.compactMap { p in usbDevice(p).map { (p, $0) } })
+            notKoradPorts.formIntersection(found)
         }
-        if !ports.contains(selectedPort) {
-            selectedPort = ports.first { $0.contains("usbmodemNT") } ?? ports.first ?? ""
-        }
-    }
-
-    func connect() {
-        guard !selectedPort.isEmpty, !connecting else { return }
-        lastPath = selectedPort
-        autoReconnect = true
-        open(lastPath)
-    }
-
-    func disconnect() {
-        autoReconnect = false
-        stopSequence(turnOff: false)
-        ramp = nil
-        idn = nil
-        queue.async { self.psu = nil }
+        if connected, ports.contains(selectedPort) { return }
+        let supply = ports.first { Self.isKorad($0, portDevices[$0]) && !notKoradPorts.contains($0) } ?? ""
+        if supply != selectedPort { selectedPort = supply }
     }
 
     private func open(_ path: String) {
@@ -272,7 +257,7 @@ final class PSUModel: ObservableObject {
                 DispatchQueue.main.async {
                     self.connecting = false
                     self.error = error.localizedDescription
-                    if case PSUError.notKorad = error { self.autoReconnect = false }
+                    if case PSUError.notKorad = error { self.notKoradPorts.insert(path) }
                     self.nextRetry = Date().addingTimeInterval(2)
                 }
             }
@@ -305,9 +290,9 @@ final class PSUModel: ObservableObject {
             // Re-read setpoints now and then in case someone turns the front-panel knob.
             let full = pollCount % 4 == 0
             run({ full ? try $0.readAll() : try $0.measure() }) { _ in self.pollInFlight = false }
-        } else if autoReconnect, !connecting, Date() > nextRetry,
-                  FileManager.default.fileExists(atPath: lastPath) {
-            open(lastPath)
+        } else if !connecting, !selectedPort.isEmpty, Date() > nextRetry {
+            // Connect whenever the supply is there: at launch, after it's plugged in, after a lost link.
+            open(selectedPort)
         }
     }
 
@@ -815,7 +800,7 @@ final class PSUModel: ObservableObject {
         [
             "connected": connected,
             "idn": idn ?? NSNull(),
-            "port": lastPath,
+            "port": selectedPort,
             "set_volts": vset,
             "set_amps": iset,
             "volts": vout,

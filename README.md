@@ -51,7 +51,7 @@ It was developed and tested on a unit with firmware **V2.0** (the app shows the 
 | **Menu bar** | Live readout with a ⚠︎ while current-limiting, charge and sequence progress, and a panel with a mini chart, setpoints, quick buttons and memories |
 | **Integrations** | One-click MCP setup for Claude Code, Codex, Claude Desktop, Cursor and VS Code; webhooks for Slack, Discord, ntfy and Home Assistant; Python CLI and library; local HTTP API |
 | **Help and updates** | A guided tour on first launch, a built-in manual, and in-app updates from GitHub releases |
-| **Look** | Light, dark or automatic (follows macOS) |
+| **Look** | Follows the macOS light or dark appearance |
 
 Everything uses the standard library only: no Xcode, no pip packages.
 
@@ -62,7 +62,7 @@ Everything uses the standard library only: no Xcode, no pip packages.
    ```sh
    xattr -d com.apple.quarantine /Applications/KA3005P.app
    ```
-3. **Plug in the supply.** No driver is needed. The app finds it and connects; if not, pick the port at the top right and click **Connect**.
+3. **Plug in the supply.** No driver is needed. The app finds it and connects by itself, whenever the supply is plugged in, and reconnects if the USB link drops.
 4. **Take the tour.** On first launch a short guided tour highlights each part of the app and lets you try it. Skip it if you like; it's in **Help › Take the Tour**, next to the full manual (**Help › KA3005P Help**, ⌘?).
 
 **Requirements:** macOS 14 or later (tested on macOS 27 only; earlier versions should work but haven't been tried). Python 3 for the CLI and the MCP server, on macOS or Linux.
@@ -106,7 +106,7 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 
 **Settings** (⌘,) chooses what the menu bar shows, can hide the menu bar item or the Dock icon (not both), starts the app at login, turns the update check on or off, and sets up a webhook.
 
-### Keyboard and appearance
+### Keyboard
 
 | Shortcut | Action |
 |---|---|
@@ -117,7 +117,7 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 | ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
 | ⌘, / ⌘? | Settings / KA3005P Help |
 
-Choose **Automatic**, **Light** or **Dark** with the buttons at the top of the window or under **View › Appearance**. Automatic follows macOS.
+The app follows the macOS light or dark appearance.
 
 ### Updates
 
@@ -232,7 +232,8 @@ Requests from web browsers are refused, and POSTs must be sent as `application/j
 ## Troubleshooting
 
 - **"Resource busy":** another program has the port open. Only one connection is allowed at a time; quit the app, or use the script without `--direct`.
-- **The app doesn't connect:** check that the supply shows up with `ls /dev/cu.usbmodem*`, then pick that port and click Connect. The port menu names each USB device, so the Korad ("USB Virtual COM") is easy to tell apart from other boards.
+- **The app doesn't connect:** check that the supply is switched on and shows up with `ls /dev/cu.usbmodem*`. The app recognises it by its USB IDs (vendor `0x0416`, product `0x5011`) or a port named `usbmodemNT…`, and only ever opens that port, so other boards are left alone.
+- **The front panel doesn't respond:** the supply locks its panel while it's controlled over USB. Quit KA3005P to use the front panel; if it stays locked, unplug the USB cable.
 - **Notifications don't appear:** turn them on in the Safety tab, then allow KA3005P in **System Settings › Notifications**.
 
 ## Build from source

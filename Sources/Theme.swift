@@ -1,4 +1,4 @@
-// VMAT look: brand colours, light / dark / automatic appearance, and the logo.
+// VMAT look: brand colours (light and dark variants) and the logo.
 
 import AppKit
 import SwiftUI
@@ -32,35 +32,6 @@ extension Color {
             return NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         })
-    }
-}
-
-/// Light, dark, or following macOS. Applied app-wide, so the menu bar panel follows too.
-enum Appearance: String, CaseIterable, Identifiable {
-    case auto, light, dark
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .auto: return "Automatic"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .auto: return "circle.lefthalf.filled"
-        case .light: return "sun.max"
-        case .dark: return "moon"
-        }
-    }
-
-    func apply() {
-        switch self {
-        case .auto: NSApp.appearance = nil
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
-        }
     }
 }
 
@@ -168,22 +139,5 @@ struct VMATLockup: View {
         }
         .accessibilityElement()
         .accessibilityLabel("VMAT")
-    }
-}
-
-/// Automatic / Light / Dark as three symbol buttons, for the window header.
-struct AppearancePicker: View {
-    @ObservedObject var m: PSUModel
-
-    var body: some View {
-        Picker("Appearance", selection: $m.appearance) {
-            ForEach(Appearance.allCases) { a in
-                Image(systemName: a.symbol).help(a.label).accessibilityLabel(a.label).tag(a)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 96)
-        .help("Appearance: automatic (follows macOS), light or dark")
     }
 }

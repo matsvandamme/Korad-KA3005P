@@ -55,9 +55,15 @@ extension Comparable {
     func clamped(to r: ClosedRange<Self>) -> Self { min(max(self, r.lowerBound), r.upperBound) }
 }
 
-/// Vendor and product name of the USB device behind a serial port, e.g.
-/// "Espressif USB JTAG/serial debug unit"; nil if it isn't found.
-func usbDeviceName(_ path: String) -> String? {
+/// The USB device behind a serial port: its names and vendor/product IDs.
+struct USBDevice: Equatable {
+    var name: String
+    var vendorID: Int?
+    var productID: Int?
+}
+
+/// Looks up the USB device behind a serial port; nil if it isn't found.
+func usbDevice(_ path: String) -> USBDevice? {
     var iter: io_iterator_t = 0
     guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kIOSerialBSDServiceValue), &iter) == KERN_SUCCESS
     else { return nil }
@@ -67,15 +73,17 @@ func usbDeviceName(_ path: String) -> String? {
         let callout = IORegistryEntryCreateCFProperty(service, kIOCalloutDeviceKey as CFString, kCFAllocatorDefault, 0)?
             .takeRetainedValue() as? String
         guard callout == path else { continue }
-        // Climb to the USB device itself and read both names there: a device without a vendor
+        // Climb to the USB device itself and read everything there: a device without a vendor
         // name (the Korad has none) mustn't pick up its hub's.
         var entry = service
         IOObjectRetain(entry)
         while entry != 0 {
             if let product = property(entry, "USB Product Name") {
                 let vendor = property(entry, "USB Vendor Name")
+                let ids = (number(entry, "idVendor"), number(entry, "idProduct"))
                 IOObjectRelease(entry)
-                return [vendor, product].compactMap { $0 }.joined(separator: " ")
+                return USBDevice(name: [vendor, product].compactMap { $0 }.joined(separator: " "),
+                                 vendorID: ids.0, productID: ids.1)
             }
             var up: io_registry_entry_t = 0
             let kr = IORegistryEntryGetParentEntry(entry, kIOServicePlane, &up)
@@ -85,6 +93,10 @@ func usbDeviceName(_ path: String) -> String? {
         return nil
     }
     return nil
+}
+
+private func number(_ entry: io_registry_entry_t, _ key: String) -> Int? {
+    IORegistryEntryCreateCFProperty(entry, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
 }
 
 private func property(_ entry: io_registry_entry_t, _ key: String) -> String? {

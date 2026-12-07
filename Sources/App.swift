@@ -28,7 +28,10 @@ enum Shared {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
-        Shared.model.appearance.apply()  // didSet doesn't run for the value set in init
+        // The app follows the macOS appearance. KA3005P_APPEARANCE=light|dark forces one (screenshots).
+        if let a = ProcessInfo.processInfo.environment["KA3005P_APPEARANCE"] {
+            NSApp.appearance = NSAppearance(named: a == "dark" ? .darkAqua : .aqua)
+        }
         Shared.settings.applyAll()
         Shared.updater.checkOnLaunch()
         _ = Shared.api
@@ -68,10 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 /// when something the menus display has changed.
 final class MenuState: ObservableObject {
     struct Snapshot: Equatable {
-        var connected = false, canConnect = false, outputOn = false, chargeActive = false
+        var connected = false, outputOn = false, chargeActive = false
         var ovp = false, ocp = false, softStart = false, softEnd = false
         var logging = false
-        var appearance = Appearance.auto
     }
 
     @Published private(set) var snapshot = Snapshot()
@@ -88,9 +90,9 @@ final class MenuState: ObservableObject {
     }
 
     private static func take(_ m: PSUModel) -> Snapshot {
-        Snapshot(connected: m.connected, canConnect: !m.selectedPort.isEmpty, outputOn: m.outputOn,
+        Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging, appearance: m.appearance)
+                 logging: m.logging)
     }
 }
 
@@ -102,9 +104,6 @@ struct SupplyMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button(m.connected ? "Disconnect" : "Connect") { m.connected ? m.disconnect() : m.connect() }
-            .disabled(!m.connected && m.selectedPort.isEmpty)
-        Divider()
         Button(m.outputOn ? "Turn Output Off" : "Turn Output On") { m.setOutput(!m.outputOn) }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(!m.connected)
@@ -166,7 +165,7 @@ struct FileMenu: View {
     }
 }
 
-/// View menu: the tabs and the appearance.
+/// View menu: the tabs.
 struct ViewMenu: View {
     @ObservedObject var menu: MenuState
     @ObservedObject var ui: UIState
@@ -185,10 +184,6 @@ struct ViewMenu: View {
                 ui.tab = t.0
             }
             .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
-        }
-        Divider()
-        Picker("Appearance", selection: Binding(get: { m.appearance }, set: { m.appearance = $0 })) {
-            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
         }
         Divider()
     }

@@ -32,9 +32,10 @@ enum Manual {
         ManualTopic(id: "notice", title: SafetyNotice.title, symbol: "exclamationmark.triangle",
                     body: (SafetyNotice.points + [SafetyNotice.legal]).joined(separator: "\n\n")),
         ManualTopic(id: "start", title: "Getting started", symbol: "play.circle", body: """
-            1. Connect the KA3005P to your Mac with its USB cable. No driver is needed.
-            2. Open KA3005P. It connects to the supply automatically, and the supply's name appears at the top left with a green dot.
-            3. If it doesn't connect, choose the port named "USB Virtual COM" at the top right and click **Connect**.
+            1. Connect the KA3005P to your Mac with its USB cable and switch it on. No driver is needed.
+            2. Open KA3005P. It finds the supply and connects by itself; the supply's name appears at the top left with a green dot.
+
+            The app connects whenever the supply is plugged in, and reconnects by itself if the USB link drops. It only opens a port that belongs to a KA3005P, so other USB devices are left alone.
 
             While the app is connected it has exclusive use of the USB port. The command-line tool and the MCP server then send their commands through the app, so the app's limits also apply to them.
 
@@ -122,7 +123,6 @@ enum Manual {
         ManualTopic(id: "settings", title: "Settings", symbol: "gearshape", body: """
             Choose **KA3005P › Settings…** (⌘,) to set:
 
-            - **Appearance:** Automatic (follows macOS), Light or Dark.
             - **Menu bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
             - **Launch at login.**
             - **Updates:** automatic checks, or **Check Now**.
@@ -170,9 +170,9 @@ enum Manual {
         ManualTopic(id: "trouble", title: "Troubleshooting", symbol: "wrench.and.screwdriver", body: """
             **"Resource busy."** Another program is using the port. Quit it; only one program can use the port at a time.
 
-            **The app doesn't connect.** Check the USB cable, choose "USB Virtual COM" at the top right and click **Connect**.
+            **The app doesn't connect.** Check that the supply is switched on and that the USB cable is plugged in at both ends. The app keeps looking and connects as soon as the supply appears.
 
-            **The front panel buttons don't respond.** The supply locks its front panel while it is controlled over USB. Click **Disconnect**; if the panel stays locked, unplug the USB cable.
+            **The front panel buttons don't respond.** The supply locks its front panel while it is controlled over USB. To use the front panel, quit KA3005P; if the panel stays locked, unplug the USB cable.
 
             **No notifications.** Turn them on in the **Safety** tab, then allow KA3005P in System Settings › Notifications.
             """),

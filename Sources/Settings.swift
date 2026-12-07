@@ -90,13 +90,6 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Appearance") {
-                Picker("Appearance", selection: $m.appearance) {
-                    ForEach(Appearance.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
-
             Section {
                 Toggle("Show in the menu bar", isOn: Binding(get: { s.showMenuBarItem }, set: { on in
                     s.showMenuBarItem = on

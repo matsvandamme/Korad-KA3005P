@@ -79,7 +79,7 @@ struct ConnectionBar: View {
             Circle()
                 .fill(m.connected ? Color.green : (m.connecting ? Color.orange : Color.secondary))
                 .frame(width: 9, height: 9)
-            Text(m.idn ?? (m.connecting ? "Connecting…" : "Not connected"))
+            Text(m.idn ?? (m.connecting ? "Connecting…" : (m.selectedPort.isEmpty ? "Looking for the supply…" : "Not connected")))
                 .font(.callout.weight(.medium))
             if !m.connected, let e = m.error {
                 Text(e).font(.caption).foregroundStyle(.red).lineLimit(1)
@@ -87,20 +87,13 @@ struct ConnectionBar: View {
             }
             .tourSpot(.connection)
             Spacer()
-            AppearancePicker(m: m).tourSpot(.appearance)
-            Picker("Port", selection: $m.selectedPort) {
-                ForEach(m.ports, id: \.self) { p in
-                    let port = p.replacingOccurrences(of: "/dev/cu.", with: "")
-                    Text(m.portNames[p].map { "\($0) (\(port))" } ?? port).tag(p)
-                }
+            // Connecting is automatic; this only says where.
+            if !m.selectedPort.isEmpty {
+                Text(m.selectedPort.replacingOccurrences(of: "/dev/cu.", with: ""))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .help(m.portDevices[m.selectedPort]?.name ?? "")
             }
-            .labelsHidden()
-            .frame(width: 360)
-            .disabled(m.connected || m.connecting)
-            Button(m.connected ? "Disconnect" : "Connect") {
-                m.connected ? m.disconnect() : m.connect()
-            }
-            .disabled(m.selectedPort.isEmpty || m.connecting)
         }
     }
 }
