@@ -21,6 +21,10 @@ enum Prefs {
     /// the charts, for measuring how the app copes with a full history.
     static let startHistoryHours = testCopy ? Double(ProcessInfo.processInfo.environment["KA3005P_DEMO_HISTORY"] ?? "") : nil
 
+    /// KA3005P_COUNT_REDRAWS=1 counts how often each main view is redrawn; /status then reports
+    /// the counts under "redraws". For checking that views only redraw for what they show.
+    static let countRedraws = ProcessInfo.processInfo.environment["KA3005P_COUNT_REDRAWS"] == "1"
+
     /// The folder under Application Support for logs.
     static let supportFolder = testCopy ? "KA3005P-Demo" : "KA3005P"
 }

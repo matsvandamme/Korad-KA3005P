@@ -4,10 +4,29 @@ import SwiftUI
 
 // MARK: - Charger
 
-struct ChargerTab: View {
-    @ObservedObject var m: PSUModel
+/// The battery's voltage and current and what has been charged so far: the part of the Charger
+/// tab that is redrawn with every reading.
+struct ChargeReadings: View {
+    @ObservedObject var readings: WindowReadings
 
     var body: some View {
+        let _ = Redraws.count("ChargeReadings")
+        let r = readings.now
+        LabeledContent("Battery") {
+            Text(Fmt.value(r.vout, .volts) + "   " + Fmt.value(r.iout, .amps)).monospacedDigit()
+        }
+        LabeledContent("Charged") {
+            Text(String(format: "%.0f mAh   %.2f Wh", r.ah * 1000, r.wh)).monospacedDigit()
+        }
+    }
+}
+
+struct ChargerTab: View {
+    @ObservedObject var m: PSUModel
+    let readings: WindowReadings
+
+    var body: some View {
+        let _ = Redraws.count("ChargerTab")
         let s = m.charge
         let problem = m.chargeProblem(s)
         Form {
@@ -87,14 +106,9 @@ struct ChargerTab: View {
                 }
                 if m.chargePhase != .idle {
                     if m.chargeActive, let started = m.chargeStarted {
-                        LabeledContent("Elapsed") { Text(hms(Date().timeIntervalSince(started))).monospacedDigit() }
+                        LabeledContent("Elapsed") { ElapsedText(since: started).monospacedDigit() }
                     }
-                    LabeledContent("Battery") {
-                        Text(Fmt.value(m.vout, .volts) + "   " + Fmt.value(m.iout, .amps)).monospacedDigit()
-                    }
-                    LabeledContent("Charged") {
-                        Text(String(format: "%.0f mAh   %.2f Wh", m.ah * 1000, m.wh)).monospacedDigit()
-                    }
+                    ChargeReadings(readings: readings)
                 }
                 if let note = m.chargeNote {
                     Text(note).font(.caption).foregroundStyle(m.chargePhase == .done || m.chargePhase == .float ? Color.green : Color.orange)
@@ -173,6 +187,7 @@ struct MemoryTab: View {
     @StateObject private var form = MemoryForm()
 
     var body: some View {
+        let _ = Redraws.count("MemoryTab")
         let blocked = !m.connected || m.outputOn || m.memoryBusy || m.chargeActive || m.seqRunning
         VStack(alignment: .leading, spacing: 12) {
             HStack {

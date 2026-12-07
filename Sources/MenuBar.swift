@@ -6,9 +6,12 @@ import SwiftUI
 struct MenuLabel: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var s: AppSettings
+    /// The menu bar shows live values, whatever the windows are doing.
+    @ObservedObject var live: LiveReadings
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Redraws.count("MenuLabel")
         // Menu bar items are drawn monochrome, so the warning is a glyph, not a colour. A plain
         // Image or a plain Text only: a Text with an embedded Image draws nothing there.
         // Current limiting is expected while charging (the CC phase), so it isn't a warning then.
@@ -35,14 +38,14 @@ struct MenuLabel: View {
             case .float: phase = "Float"
             default: phase = ""
             }
-            return "\(phase) \(Self.number(m.ah * 1000, width: 5, decimals: 0)) mAh"
+            return "\(phase) \(Self.number(live.now.ah * 1000, width: 5, decimals: 0)) mAh"
         }
         if m.seqRunning, let i = m.seqIndex { return "Step \(i + 1)/\(m.steps.count)" }
         guard m.outputOn else { return nil }
         switch s.menuLabel {
-        case .voltsAmps: return "\(Self.number(m.vout, width: 5, decimals: 2)) V  \(Self.number(m.iout, width: 5, decimals: 3)) A"
-        case .watts: return "\(Self.number(m.power, width: 6, decimals: 2)) W"
-        case .volts: return "\(Self.number(m.vout, width: 5, decimals: 2)) V"
+        case .voltsAmps: return "\(Self.number(live.now.vout, width: 5, decimals: 2)) V  \(Self.number(live.now.iout, width: 5, decimals: 3)) A"
+        case .watts: return "\(Self.number(live.now.power, width: 6, decimals: 2)) W"
+        case .volts: return "\(Self.number(live.now.vout, width: 5, decimals: 2)) V"
         case .icon: return nil
         }
     }
@@ -79,9 +82,12 @@ struct MenuLabel: View {
 struct MenuPanel: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var updater: Updater
+    /// Live readings for the panel: they stop when it closes, so a closed panel costs nothing.
+    @StateObject private var readings = WindowReadings(Shared.model.live)
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Redraws.count("MenuPanel")
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
@@ -91,23 +97,17 @@ struct MenuPanel: View {
             }
 
             HStack(alignment: .firstTextBaseline) {
-                Text(String(format: "%05.2f V", m.vout))
+                Text(String(format: "%05.2f V", readings.now.vout))
                 Spacer()
-                Text(String(format: "%5.3f A", m.iout))
+                Text(String(format: "%5.3f A", readings.now.iout))
             }
             .font(.system(size: 24, weight: .medium, design: .monospaced))
             .foregroundStyle(Brand.ink)
 
-            let recent = m.store.points(from: Date().timeIntervalSince1970 - 60, to: nil, slot: 0.5)
-            VStack(spacing: 4) {
-                Sparkline(data: recent, value: \.v, color: Brand.accent)
-                Sparkline(data: recent, value: \.i, color: Brand.current)
-            }
-            .frame(height: 64)
-            .help("Last minute: voltage (blue) and current (red)")
+            PanelSparklines(store: m.store, ticks: readings.ticks)
 
             HStack {
-                Text(Fmt.value(m.power, .watts))
+                Text(Fmt.value(readings.now.power, .watts))
                 Spacer()
                 Text("set \(Fmt.value(m.vset, .volts)) / \(Fmt.value(m.iset, .amps))")
             }
@@ -150,6 +150,7 @@ struct MenuPanel: View {
         }
         .padding(14)
         .frame(width: 320)
+        .background(WindowReader { [weak readings] in readings?.attach($0) })
         .tint(Brand.accent)
     }
 
@@ -158,7 +159,7 @@ struct MenuPanel: View {
         if m.chargeActive {
             card(title: "Charging · \(m.chargePhase.rawValue)",
                  detail: String(format: "%@ · %.0f mAh · %.3f A", hms(m.chargeStarted.map { Date().timeIntervalSince($0) } ?? 0),
-                                m.ah * 1000, m.iout)) { m.stopCharge() }
+                                readings.now.ah * 1000, readings.now.iout)) { m.stopCharge() }
         } else if m.seqRunning, let i = m.seqIndex {
             card(title: "Sequence · step \(i + 1) of \(m.steps.count)",
                  detail: m.seqRemaining.map { String(format: "%.0f s left in this step", $0) } ?? "") {
@@ -216,6 +217,22 @@ struct MenuPanel: View {
             }
         }
         .controlSize(.small)
+    }
+}
+
+/// The last minute of voltage and current, redrawn with every reading while the panel is open.
+struct PanelSparklines: View {
+    let store: SampleStore
+    @ObservedObject var ticks: ReadingTicks
+
+    var body: some View {
+        let recent = store.points(from: Date().timeIntervalSince1970 - 60, to: nil, slot: 0.5)
+        VStack(spacing: 4) {
+            Sparkline(data: recent, value: \.v, color: Brand.accent)
+            Sparkline(data: recent, value: \.i, color: Brand.current)
+        }
+        .frame(height: 64)
+        .help("Last minute: voltage (blue) and current (red)")
     }
 }
 

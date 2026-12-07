@@ -44,7 +44,9 @@ enum Manual {
             Closing the window doesn't quit the app; it keeps running in the menu bar. To quit, choose **KA3005P › Quit KA3005P** or click **Quit** in the menu bar panel.
             """),
         ManualTopic(id: "panel", title: "Setting voltage and current", symbol: "slider.horizontal.3", body: """
-            **To set a value**, type it in the Voltage or Current field and press Return, or click **Set**. Nothing changes while you type. You can use a decimal point or comma.
+            **To set a value**, type it in the Voltage or Current field and press Return, or click **Set**. Nothing changes while you type; Esc forgets what you typed. You can use a decimal point or comma.
+
+            **Nothing is sent to the supply while you type**, anywhere in the app. Setpoints apply on Return or Set, the Safety limits on **Apply Changes**, and the menu bar panel's fields on Return. The other fields (sequence steps, charger settings, the memory editor) only fill in a form: they take effect when you click that form's button, such as **Run Sequence** or **Start Charging**.
 
             **Quick buttons** set common values with one click. **Max** sets the soft limit; for voltage this only works while the output is off.
 

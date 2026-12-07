@@ -255,7 +255,7 @@ open /Applications/KA3005P.app
 
 `./test.sh` builds and runs the small test programs in `Tests/`.
 
-To run a test copy beside the installed app, start the built app with `KA3005P_DEMO=1`: it starts in demo mode with its own settings, logs folder and API port (53999), and never looks at the serial ports. `KA3005P_DEMO_LOAD=battery` chooses the simulated load and `KA3005P_DEMO_HISTORY=24` starts with a day of made-up readings.
+To run a test copy beside the installed app, start the built app with `KA3005P_DEMO=1`: it starts in demo mode with its own settings, logs folder and API port (53999), and never looks at the serial ports. `KA3005P_DEMO_LOAD=battery` chooses the simulated load, `KA3005P_DEMO_HISTORY=24` starts with a day of made-up readings, and `KA3005P_COUNT_REDRAWS=1` makes `/status` report how often each main view was redrawn.
 
 ```sh
 ./build.sh --no-install

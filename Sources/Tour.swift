@@ -152,6 +152,7 @@ struct TourOverlay: View {
     private let calloutHeight: CGFloat = 250
 
     var body: some View {
+        let _ = Redraws.count("TourOverlay")
         if let i = ui.tourStep {
             let step = Tour.steps[i]
             GeometryReader { proxy in

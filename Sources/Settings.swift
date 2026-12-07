@@ -86,6 +86,7 @@ struct SettingsView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Redraws.count("SettingsView")
         Form {
             Section {
                 Toggle("Show in the menu bar", isOn: Binding(get: { s.showMenuBarItem }, set: { on in

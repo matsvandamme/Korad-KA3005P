@@ -10,6 +10,9 @@ enum Shared {
     static let updater = Updater()
     static let webhooks = Webhooks()
     static let menuState = MenuState(model)
+    /// The live readings as the main window sees them: paused while it can't be seen. Held here,
+    /// not by a view, so only the views that show readings follow it.
+    static let mainReadings = WindowReadings(model.live)
 
     /// SwiftUI's openWindow, captured from a view (the AppDelegate has no environment).
     static var openWindow: OpenWindowAction?
@@ -104,7 +107,7 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging, canExport: !m.store.isEmpty && !m.exporting,
+                 logging: m.logging, canExport: m.hasReadings && !m.exporting,
                  demo: m.demo, demoLoad: m.demoLoad)
     }
 }
@@ -275,7 +278,7 @@ struct KA3005PApp: App {
                                          set: { if $0 != settings.showMenuBarItem { settings.showMenuBarItem = $0 } })) {
             MenuPanel(m: Shared.model, updater: Shared.updater)
         } label: {
-            MenuLabel(m: Shared.model, s: Shared.settings)
+            MenuLabel(m: Shared.model, s: Shared.settings, live: Shared.model.live)
         }
         .menuBarExtraStyle(.window)
     }

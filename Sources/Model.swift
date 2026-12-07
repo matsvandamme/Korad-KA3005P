@@ -69,8 +69,9 @@ final class PSUModel: ObservableObject {
     // Live readings
     @Published var vset = 0.0
     @Published var iset = 0.0
-    @Published var vout = 0.0
-    @Published var iout = 0.0
+    // Not published: they change with every reading, and views that show them follow `live`.
+    private(set) var vout = 0.0
+    private(set) var iout = 0.0
     @Published var outputOn = false
     @Published var cv = true
     // The supply can't report OVP or OCP, so the app keeps the last choice and sends it on
@@ -114,16 +115,19 @@ final class PSUModel: ObservableObject {
     @Published var focusRequest: SetpointField?
 
     // Totals, history, logging
-    @Published var ah = 0.0
-    @Published var wh = 0.0
+    private(set) var ah = 0.0
+    private(set) var wh = 0.0
     @Published var outputOnSince: Date?
     /// Every reading of the last 24 hours (SampleStore.swift). Not published: views follow
-    /// `historyRevision`.
+    /// `live`.
     let store = SampleStore()
     /// The Ah and Wh totals were reset since the last reading (noted on the next one).
     private var totalsWereReset = false
-    /// Counts readings and clears: the charts' signal that there's something new to draw.
-    @Published private(set) var historyRevision = 0
+    /// The latest reading, published once per reading (Live.swift). Nothing else in this
+    /// class is published at that rate.
+    let live = LiveReadings()
+    /// Whether the charts have anything to show, clear or export.
+    @Published private(set) var hasReadings = false
     @Published var logURL: URL?
 
     // Safety and notifications
@@ -153,9 +157,6 @@ final class PSUModel: ObservableObject {
     @Published var seqLoop = false
     @Published var seqOffAtEnd = true
 
-    // Setpoint text fields (here because @State needs a macro plugin the Command Line Tools lack)
-    @Published var voltsText = ""
-    @Published var ampsText = ""
 
     var connected: Bool { idn != nil }
     var logging: Bool { logURL != nil }
@@ -201,7 +202,10 @@ final class PSUModel: ObservableObject {
         limits = (PSUModel.load("limits") ?? Limits()).clamped()
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = Prefs.store.bool(forKey: "notifications")
-        if let hours = Prefs.startHistoryHours { store.replaceAll(Self.madeUpHistory(hours: min(hours, 24))) }
+        if let hours = Prefs.startHistoryHours {
+            store.replaceAll(Self.madeUpHistory(hours: min(hours, 24)))
+            hasReadings = !store.isEmpty
+        }
         refreshPorts()
         // A reading cycle (VOUT, IOUT, STATUS) takes ~0.12 s, so this polls about 6 times a second.
         let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
@@ -377,7 +381,7 @@ final class PSUModel: ObservableObject {
             historyBeforeDemo = nil
             nextRetry = .distantPast
         }
-        historyRevision &+= 1
+        publishReadings()
     }
 
     /// What is connected to the simulated supply.
@@ -652,6 +656,14 @@ final class PSUModel: ObservableObject {
         ah = 0
         wh = 0
         totalsWereReset = true
+        publishReadings()
+    }
+
+    /// Tells the views that show live values that there is a new reading, or that the totals
+    /// or the history changed.
+    private func publishReadings() {
+        live.set(vout: vout, iout: iout, ah: ah, wh: wh)
+        if hasReadings == store.isEmpty { hasReadings = !store.isEmpty }
     }
 
     // MARK: Readings
@@ -685,7 +697,7 @@ final class PSUModel: ObservableObject {
         lastSample = now
         let sample = Sample(t: now, v: vout, i: iout, vset: vset, iset: iset, on: outputOn, cc: !cv, ah: ah, wh: wh, flags: flags)
         store.append(sample)
-        historyRevision &+= 1
+        publishReadings()
         writeLogRow(sample)
 
         if outputOn, !wasOn {
@@ -774,7 +786,7 @@ final class PSUModel: ObservableObject {
 
     func clearHistory() {
         store.removeAll()
-        historyRevision &+= 1
+        publishReadings()
     }
 
 
@@ -947,6 +959,7 @@ final class PSUModel: ObservableObject {
     func statusDict() -> [String: Any] {
         [
             "connected": connected,
+            "redraws": Prefs.countRedraws ? Redraws.counts.merging(["_window_seen": Shared.mainReadings.visible ? 1 : 0]) { a, _ in a } as Any : NSNull(),
             "demo": demo,
             "idn": idn ?? NSNull(),
             "port": demo ? "demo" : selectedPort,

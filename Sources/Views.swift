@@ -16,22 +16,26 @@ struct ContentView: View {
     @ObservedObject var settings: AppSettings
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The live readings for this window; they pause while the window can't be seen. Not
+    /// observed here: this view passes them on to the few views that show readings.
+    private let readings = Shared.mainReadings
 
     var body: some View {
+        let _ = Redraws.count("ContentView")
         VStack(spacing: 0) {
             ConnectionBar(m: m)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             Divider()
             HStack(alignment: .top, spacing: 0) {
-                ScrollView { ControlPanel(m: m).padding(16) }
+                ScrollView { ControlPanel(m: m, readings: readings).padding(16) }
                     .frame(width: 370)
                     .background(Brand.canvas)
                 Divider()
                 TabView(selection: $ui.tab) {
-                    ChartTab(m: m, ui: ui).padding(12).tabItem { Text("Chart") }.tag(MainTab.chart)
+                    ChartTab(m: m, ui: ui, ticks: readings.ticks).padding(12).tabItem { Text("Chart") }.tag(MainTab.chart)
                     SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }.tag(MainTab.sequence)
-                    ChargerTab(m: m).tabItem { Text("Charger") }.tag(MainTab.charger)
+                    ChargerTab(m: m, readings: readings).tabItem { Text("Charger") }.tag(MainTab.charger)
                     MemoryTab(m: m).padding(12).tabItem { Text("Memories") }.tag(MainTab.memories)
                     SafetyTab(m: m).tabItem { Text("Safety") }.tag(MainTab.safety)
                     LogTab(m: m).padding(12).tabItem { Text("Log & API") }.tag(MainTab.log)
@@ -41,6 +45,7 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 980, minHeight: 660)
+        .background(WindowReader { Shared.mainReadings.attach($0) })
         .overlayPreferenceValue(TourAnchors.self) { anchors in
             TourOverlay(m: m, ui: ui, anchors: anchors)
         }
@@ -71,6 +76,7 @@ struct ConnectionBar: View {
     @ObservedObject var m: PSUModel
 
     var body: some View {
+        let _ = Redraws.count("ConnectionBar")
         HStack(spacing: 10) {
             VMATLockup(height: 20)
             Text("KA3005P").font(.headline).foregroundStyle(.secondary)
@@ -142,17 +148,95 @@ struct DemoBar: View {
     }
 }
 
-struct ControlPanel: View {
+/// The three large readouts. The only part of the control panel that is redrawn with every
+/// reading.
+struct MetersView: View {
+    @ObservedObject var readings: WindowReadings
+    let cvLit: Bool
+    let ccLit: Bool
+
+    var body: some View {
+        let _ = Redraws.count("MetersView")
+        let r = readings.now
+        Meter(value: String(format: "%05.2f", r.vout), unit: "V", lit: cvLit, color: Brand.accent)
+        Meter(value: String(format: "%5.3f", r.iout), unit: "A", lit: ccLit, color: Brand.current)
+        // Power is never the controlling quantity, so its readout is never outlined.
+        Meter(value: String(format: "%06.2f", r.power), unit: "W", lit: false, color: Brand.power)
+    }
+}
+
+/// The charge and energy totals, and how long the output has been on.
+struct TotalsLine: View {
+    @ObservedObject var readings: WindowReadings
+    let since: Date?
+    let reset: () -> Void
+
+    var body: some View {
+        let _ = Redraws.count("TotalsLine")
+        HStack {
+            Text(Fmt.value(readings.now.ah, .ampHours) + "   " + Fmt.value(readings.now.wh, .wattHours))
+            if let since {
+                HStack(spacing: 4) {
+                    Text("on")
+                    ElapsedText(since: since)
+                }
+                .padding(.leading, 6)
+            }
+            Spacer()
+            Button("Reset", action: reset).controlSize(.small)
+        }
+        .font(.callout.monospacedDigit())
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// What's being typed into the two setpoint fields. Kept out of the model, so typing doesn't
+/// redraw everything that follows the model.
+final class SetpointDraft: ObservableObject {
+    @Published var volts = ""
+    @Published var amps = ""
+}
+
+struct SetpointsView: View {
     @ObservedObject var m: PSUModel
+    @StateObject private var draft = SetpointDraft()
     @FocusState private var focus: SetpointField?
 
     var body: some View {
+        let _ = Redraws.count("SetpointsView")
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            // Max voltage is blocked while the output is on: one click would put the full
+            // soft-limit voltage on whatever is connected.
+            SetpointRow(label: "Voltage", text: $draft.volts, current: Fmt.value(m.vset, .volts),
+                        placeholder: Fmt.value(m.vset, .volts, unit: false), max: m.limits.maxVolts,
+                        maxEnabled: !m.outputOn,
+                        maxHelp: m.outputOn ? "Turn the output off to jump to max voltage"
+                                            : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts),
+                        focus: $focus, field: .volts) { m.apply(volts: $0) }
+            SetpointRow(label: "Current", text: $draft.amps, current: Fmt.value(m.iset, .amps),
+                        placeholder: Fmt.value(m.iset, .amps, unit: false), max: m.limits.maxAmps,
+                        maxEnabled: true,
+                        maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps),
+                        focus: $focus, field: .amps) { m.apply(amps: $0) }
+        }
+        .disabled(m.chargeActive)
+        .onChange(of: m.focusRequest) { _, request in
+            guard let request else { return }
+            focus = request
+            m.focusRequest = nil
+        }
+    }
+}
+
+struct ControlPanel: View {
+    @ObservedObject var m: PSUModel
+    let readings: WindowReadings
+
+    var body: some View {
+        let _ = Redraws.count("ControlPanel")
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 8) {
-                Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: Brand.accent)
-                Meter(value: String(format: "%5.3f", m.iout), unit: "A", lit: m.outputOn && !m.cv, color: Brand.current)
-                // Power is never the controlling quantity, so its readout is never outlined.
-                Meter(value: String(format: "%06.2f", m.power), unit: "W", lit: false, color: Brand.power)
+                MetersView(readings: readings, cvLit: m.outputOn && m.cv, ccLit: m.outputOn && !m.cv)
                 HStack {
                     Spacer()
                     ModeBadge(m: m)
@@ -162,28 +246,7 @@ struct ControlPanel: View {
             .opacity(m.connected ? 1 : 0.4)
             .tourSpot(.meters)
 
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
-                // Max voltage is blocked while the output is on: one click would put the full
-                // soft-limit voltage on whatever is connected.
-                SetpointRow(label: "Voltage", text: $m.voltsText, current: Fmt.value(m.vset, .volts),
-                            placeholder: Fmt.value(m.vset, .volts, unit: false), max: m.limits.maxVolts,
-                            maxEnabled: !m.outputOn,
-                            maxHelp: m.outputOn ? "Turn the output off to jump to max voltage"
-                                                : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts),
-                            focus: $focus, field: .volts) { m.apply(volts: $0) }
-                SetpointRow(label: "Current", text: $m.ampsText, current: Fmt.value(m.iset, .amps),
-                            placeholder: Fmt.value(m.iset, .amps, unit: false), max: m.limits.maxAmps,
-                            maxEnabled: true,
-                            maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps),
-                            focus: $focus, field: .amps) { m.apply(amps: $0) }
-            }
-            .disabled(m.chargeActive)
-            .tourSpot(.setpoints)
-            .onChange(of: m.focusRequest) { _, request in
-                guard let request else { return }
-                focus = request
-                m.focusRequest = nil
-            }
+            SetpointsView(m: m).tourSpot(.setpoints)
 
             VStack(alignment: .leading, spacing: 6) {
                 Caption("Quick voltage")
@@ -251,14 +314,7 @@ struct ControlPanel: View {
                 Caption("The charger is controlling the supply (Charger tab).")
             }
 
-            HStack {
-                Text(Fmt.value(m.ah, .ampHours) + "   " + Fmt.value(m.wh, .wattHours))
-                if let since = m.outputOnSince { Text("  on " + hms(Date().timeIntervalSince(since))) }
-                Spacer()
-                Button("Reset") { m.resetTotals() }.controlSize(.small)
-            }
-            .font(.callout.monospacedDigit())
-            .foregroundStyle(.secondary)
+            TotalsLine(readings: readings, since: m.outputOnSince) { m.resetTotals() }
 
             if let trip = m.lastTrip {
                 Label(trip, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red)
@@ -341,6 +397,7 @@ struct SetpointRow: View {
                 .foregroundStyle(valid ? Color.primary : Color.red)
                 .help(String(format: "0 – %g (soft limit)", max))
                 .onSubmit(submit)
+                .onExitCommand { text.wrappedValue = "" }  // Esc: forget what was typed
             Button("Set", action: submit).disabled(text.wrappedValue.isEmpty || !valid)
             Button("Max") { apply(max) }.disabled(!maxEnabled).help(maxHelp)
             // Fixed width so crossing 10 V doesn't resize the column.
@@ -425,6 +482,7 @@ struct NumberField: View {
                 commit()
                 submit?()
             }
+            .onExitCommand { editing.text = nil }  // Esc: back to the value in effect
             .onChange(of: focused) { _, isFocused in
                 guard !isFocused else { return }
                 if commitOnBlur { commit() } else { editing.text = nil }
@@ -634,11 +692,14 @@ final class ChartViewport: ObservableObject {
 struct ChartTab: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var ui: UIState  // holds the chosen range, which the tour watches
+    /// Redraws the charts with every reading, while the window can be seen.
+    @ObservedObject var ticks: ReadingTicks
     @StateObject private var prefs = ChartPrefs()
     @StateObject private var hover = ChartHover()
     @StateObject private var view = ChartViewport()
 
     var body: some View {
+        let _ = Redraws.count("ChartTab")
         let now = Date()
         let end = view.visibleEnd(now)
         let start = end.addingTimeInterval(-view.span)
@@ -666,7 +727,7 @@ struct ChartTab: View {
                 Toggle("Power", isOn: $prefs.showPower)
                 Spacer()
                 Button("Clear…") { prefs.confirmClear = true }
-                    .disabled(m.store.isEmpty)
+                    .disabled(!m.hasReadings)
                     .help("Remove all readings from the charts")
             }
             .confirmationDialog("Clear the chart history?", isPresented: $prefs.confirmClear) {
@@ -688,7 +749,7 @@ struct ChartTab: View {
             })
             .background(WindowReader { [weak view] in view?.window = $0 })
             .overlay {
-                if m.store.isEmpty {
+                if !m.hasReadings {
                     ContentUnavailableView {
                         Label("No Readings Yet", systemImage: "chart.xyaxis.line")
                     } description: {
@@ -810,6 +871,7 @@ struct SeriesChart: View {
     }
 
     var body: some View {
+        let _ = Redraws.count("SeriesChart")
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title).font(.caption.weight(.semibold))
@@ -946,6 +1008,7 @@ struct SequenceTab: View {
     @StateObject private var ramp = RampForm()
 
     var body: some View {
+        let _ = Redraws.count("SequenceTab")
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
                 Button(m.seqRunning ? "Stop" : "Run Sequence") {
@@ -956,9 +1019,12 @@ struct SequenceTab: View {
                 Toggle("Output off at end", isOn: $m.seqOffAtEnd)
                 Spacer()
                 if m.seqRunning, let i = m.seqIndex {
-                    Text("Step \(i + 1) of \(m.steps.count)" + (m.seqRemaining.map { String(format: " · %.0f s left", $0) } ?? ""))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                    // Counts down by itself: the model no longer redraws this view with every reading.
+                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                        Text("Step \(i + 1) of \(m.steps.count)" + (m.seqRemaining.map { String(format: " · %.0f s left", $0) } ?? ""))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -1041,6 +1107,7 @@ struct SafetyTab: View {
     @ObservedObject var m: PSUModel
 
     var body: some View {
+        let _ = Redraws.count("SafetyTab")
         // Editing a value back to what's applied clears the draft again.
         let l = Binding<Limits>(get: { m.limitsDraft ?? m.limits },
                                 set: { m.limitsDraft = $0 == m.limits ? nil : $0 })
@@ -1130,6 +1197,7 @@ struct LogTab: View {
     @ObservedObject var m: PSUModel
 
     var body: some View {
+        let _ = Redraws.count("LogTab")
         ScrollView {
             content.padding(.trailing, 8)
         }
@@ -1154,7 +1222,7 @@ struct LogTab: View {
                             NSWorkspace.shared.open(PSUModel.logDirectory)
                         }
                         Button("Export Chart History…") { m.exportHistory() }
-                            .disabled(m.store.isEmpty || m.exporting)
+                            .disabled(!m.hasReadings || m.exporting)
                         if m.exporting { ProgressView().controlSize(.small) }
                     }
                     Caption("One row per reading: time, setpoints, volts, amps, watts, mode, Ah and Wh. Saved in ~/Library/Application Support/KA3005P/logs.")
