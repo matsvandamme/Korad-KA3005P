@@ -102,7 +102,7 @@ Read the checklist in the tab before your first charge.
 
 ### Menu bar and settings
 
-The menu bar shows the voltage and current while the output is on (or watts, volts or just an icon), **⚠︎** while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence. Click it for a panel with the readings, a one-minute chart, setpoints (applied on Return), quick voltage and current buttons, memories, the running charge or sequence with a Stop button, and the Output button.
+The menu bar shows the voltage and current while the output is on (or watts, volts or just an icon), **⚠︎** while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence. **Right-click it to switch the output off immediately**, from any app. Click it for a panel with the readings, a one-minute chart, setpoints (applied on Return), quick voltage and current buttons, memories, the running charge or sequence with a Stop button, and the Output button.
 
 **Settings** (⌘,) chooses what the menu bar shows, can hide the menu bar item or the Dock icon (not both), starts the app at login, turns the update check on or off, and sets up a webhook.
 

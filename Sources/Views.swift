@@ -472,6 +472,7 @@ struct ChartTab: View {
 
     var body: some View {
         let data = m.chartData(window: ui.chartWindow.seconds)
+        let axis = TimeAxis(window: ui.chartWindow.seconds, first: data.first?.t, now: Date())
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Picker("Window", selection: $ui.chartWindow) {
@@ -484,11 +485,44 @@ struct ChartTab: View {
                 Spacer()
                 Button("Clear") { m.clearHistory() }
             }
-            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent)
-            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current)
+            SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent, axis: axis)
+            SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current, axis: axis)
             if prefs.showPower {
-                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power)
+                SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power, axis: axis)
             }
+        }
+    }
+}
+
+/// The charts' time axis. A fixed range always spans the whole range, ending now, so new data
+/// enters at the right and scrolls left; "All" spans from the first reading. Marks sit at round
+/// steps counted back from now ("now", "−1 min", "−2 min" …), so they don't squeeze together as
+/// data comes in; the step only gets coarser when "All" grows past six of them.
+struct TimeAxis {
+    let start: Date
+    let end: Date
+    let step: TimeInterval
+
+    init(window: TimeInterval?, first: Date?, now: Date) {
+        end = now
+        let earliest = now.addingTimeInterval(-60)
+        start = window.map { now.addingTimeInterval(-$0) } ?? min(first ?? earliest, earliest)
+        let span = now.timeIntervalSince(start)
+        step = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400, 28_800, 86_400]
+            .first { span / $0 <= 6 } ?? 86_400
+    }
+
+    var marks: [Date] {
+        stride(from: 0, through: end.timeIntervalSince(start) + 0.001, by: step).map { end.addingTimeInterval(-$0) }
+    }
+
+    static func label(_ ago: TimeInterval) -> String {
+        let s = Int(ago.rounded())
+        switch s {
+        case 0: return "now"
+        case ..<60: return "−\(s) s"
+        case ..<3600: return "−\(s / 60) min"
+        default: return s % 3600 == 0 ? "−\(s / 3600) h" : "−\(s / 3600) h \(s % 3600 / 60) min"
         }
     }
 }
@@ -499,6 +533,7 @@ struct SeriesChart: View {
     let data: [Sample]
     let value: KeyPath<Sample, Double>
     let color: Color
+    let axis: TimeAxis
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -530,11 +565,18 @@ struct SeriesChart: View {
                     }
                 }
             }
+            .chartXScale(domain: axis.start...axis.end)
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+                AxisMarks(values: axis.marks) { mark in
                     AxisGridLine()
                     AxisTick()
-                    AxisValueLabel(format: .dateTime.hour().minute().second())
+                    // Centred on the mark; "now" at the right edge is right-aligned so it fits, and
+                    // the leftmost mark left-aligned.
+                    let d = mark.as(Date.self) ?? axis.end
+                    let ago = axis.end.timeIntervalSince(d)
+                    AxisValueLabel(anchor: ago < 0.5 ? .topTrailing : (ago > axis.end.timeIntervalSince(axis.start) - 0.5 ? .topLeading : .top)) {
+                        Text(TimeAxis.label(ago))
+                    }
                 }
             }
             .frame(minHeight: 110)

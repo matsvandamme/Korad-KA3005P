@@ -33,6 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSApp.appearance = NSAppearance(named: a == "dark" ? .darkAqua : .aqua)
         }
         Shared.settings.applyAll()
+        // Right-clicking the menu bar item switches the output off at once (left-click opens
+        // the panel). MenuBarExtra has no right-click hook, so watch for right-clicks that land
+        // in our status item's window.
+        NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .rightMouseUp]) { event in
+            guard let w = event.window, w.className.contains("StatusBarWindow") else { return event }
+            if event.type == .rightMouseDown, Shared.model.connected {
+                Shared.model.setOutput(false, soft: false)
+            }
+            return nil  // swallow both halves so nothing else opens
+        }
         Shared.updater.checkOnLaunch()
         _ = Shared.api
     }

@@ -119,6 +119,8 @@ enum Manual {
             - During a charge or sequence, its progress is shown.
 
             Click the item to open a panel with the readings, a one-minute chart, setpoints, quick buttons, memories and the **OUTPUT** button. A running charge or sequence can be stopped from the panel.
+
+            **Right-click the item to switch the output off immediately** (skipping soft end), from any app.
             """),
         ManualTopic(id: "settings", title: "Settings", symbol: "gearshape", body: """
             Choose **KA3005P › Settings…** (⌘,) to set:
@@ -136,6 +138,7 @@ enum Manual {
             """),
         ManualTopic(id: "keys", title: "Keyboard shortcuts", symbol: "keyboard", body: """
             - ⌘. — Turn output off immediately (skips soft end)
+            - Right-click the menu bar item — the same, from any app
             - ⇧⌘O — Turn output on or off
             - ⌘1 to ⌘5 — Recall memory M1 to M5
             - ⌥⌘1 to ⌥⌘6 — Show a tab
