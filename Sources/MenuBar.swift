@@ -15,7 +15,7 @@ struct MenuLabel: View {
         let warn = (m.outputOn && !m.cv && !m.chargeActive) || m.lastTrip != nil
         Group {
             if let text = labelText {
-                Text((warn ? "⚠︎ " : "") + text).monospacedDigit()
+                Image(nsImage: Self.image((warn ? "⚠︎ " : "") + text))
             } else if warn {
                 Image(systemName: "exclamationmark.triangle.fill")
             } else {
@@ -35,16 +35,39 @@ struct MenuLabel: View {
             case .float: phase = "Float"
             default: phase = ""
             }
-            return String(format: "%@ %.0f mAh", phase, m.ah * 1000)
+            return "\(phase) \(Self.number(m.ah * 1000, width: 5, decimals: 0)) mAh"
         }
         if m.seqRunning, let i = m.seqIndex { return "Step \(i + 1)/\(m.steps.count)" }
         guard m.outputOn else { return nil }
         switch s.menuLabel {
-        case .voltsAmps: return String(format: "%.2f V  %.3f A", m.vout, m.iout)
-        case .watts: return String(format: "%.2f W", m.power)
-        case .volts: return String(format: "%.2f V", m.vout)
+        case .voltsAmps: return "\(Self.number(m.vout, width: 5, decimals: 2)) V  \(Self.number(m.iout, width: 5, decimals: 3)) A"
+        case .watts: return "\(Self.number(m.power, width: 6, decimals: 2)) W"
+        case .volts: return "\(Self.number(m.vout, width: 5, decimals: 2)) V"
         case .icon: return nil
         }
+    }
+
+    /// A number padded to `width` characters with figure spaces, which are as wide as a digit,
+    /// so 9.50 takes as much room as 12.00.
+    private static func number(_ x: Double, width: Int, decimals: Int) -> String {
+        String(format: "%*.*f", width, decimals, x).replacingOccurrences(of: " ", with: "\u{2007}")
+    }
+
+    /// The menu bar draws a label's Text in its own font and ignores .monospacedDigit(), so the
+    /// item shifted as the digits changed. The text is drawn into a template image instead,
+    /// with fixed-width digits, so a value of the same length always has the same width.
+    private static func image(_ text: String) -> NSImage {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
+        let size = string.size()
+        let height = NSStatusBar.system.thickness
+        let image = NSImage(size: NSSize(width: ceil(size.width), height: height), flipped: false) { _ in
+            string.draw(at: NSPoint(x: 0, y: ((height - size.height) / 2).rounded()))
+            return true
+        }
+        image.isTemplate = true  // tinted by the menu bar for light, dark and highlighted
+        image.accessibilityDescription = text
+        return image
     }
 }
 
