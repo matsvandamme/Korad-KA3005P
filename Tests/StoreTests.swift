@@ -202,6 +202,50 @@ import Foundation
         clock.removeAll()
         check(clock.isEmpty && clock.points(from: nil, to: nil, slot: 0.5).isEmpty && clock.stats(from: nil, to: nil) == nil, "empty after removeAll")
 
+        // Events: output on and off and the start of current limiting, each once the change shows
+        // on two readings in a row and dated at the first of them.
+        let ev = SampleStore()
+        var et = t0
+        func feed(_ on: Bool, _ cc: Bool, _ n: Int = 1, gap: Double = 0.15) {
+            for _ in 0..<n { et += gap; ev.append(Sample(t: Date(timeIntervalSince1970: et), v: on ? 5 : 0, i: on ? 0.5 : 0, on: on, cc: cc)) }
+        }
+        feed(false, false, 5)
+        let onAt = et + 0.15
+        feed(true, false, 5)
+        feed(true, true, 1)   // a single odd reading: not a change
+        feed(true, false, 3)
+        let ccAt = et + 0.15
+        feed(true, true, 4)
+        let cvAt = et + 0.15
+        feed(true, false, 4)
+        feed(false, false, 1) // a single off reading: not a change
+        feed(true, false, 3)
+        let offAt = et + 0.15
+        feed(false, false, 4)
+        equal(ev.events.map(\.kind), [.outputOn, .currentLimit, .voltageHeld, .outputOff], "event kinds")
+        check(zip(ev.events.map(\.time), [onAt, ccAt, cvAt, offAt]).allSatisfy { abs($0 - $1) < 1e-6 }, "event times \(ev.events.map { $0.time - t0 })")
+        // Coming on already limiting is one event, and going off from CC is too.
+        feed(true, true, 3)
+        feed(false, false, 3)
+        equal(ev.events.suffix(2).map(\.kind), [.outputOn, .outputOff], "on in CC, then off")
+        // After a break the state is taken as found: no event for a change nobody saw.
+        let count = ev.events.count
+        feed(true, false, 1, gap: 60)
+        feed(true, false, 3)
+        equal(ev.events.count, count, "no event across a break")
+        // A cut-off the app reports sits in time order, and events can be asked for by time.
+        ev.addCutOff(at: ccAt + 0.01, text: "Timer")
+        equal(ev.events.map(\.kind).prefix(3), [.outputOn, .currentLimit, .cutOff], "cut-off in order")
+        equal(ev.events(from: ccAt - 0.01, to: cvAt + 0.01).map(\.kind), [.currentLimit, .cutOff, .voltageHeld], "events in a range")
+        check(ev.events(from: et + 100, to: et + 200).isEmpty, "none later")
+        // Rebuilt the same from the readings (as when a recording is opened); cleared with them.
+        let kinds = ev.events.map(\.kind), generation = ev.generation
+        ev.replaceAll(ev.samples)
+        equal(ev.events.map(\.kind), kinds.filter { $0 != .cutOff }, "events rebuilt from the readings")
+        check(ev.generation != generation, "replacing readings is noticed")
+        ev.removeAll()
+        check(ev.events.isEmpty, "no events without readings")
+
         // 26 hours of readings: only the last 24 hours (and a bit, trimmed in batches) are kept,
         // and the chart points are still right.
         let long = SampleStore()

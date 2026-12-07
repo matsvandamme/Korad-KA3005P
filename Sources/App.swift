@@ -13,6 +13,8 @@ enum Shared {
     /// The live readings as the main window sees them: paused while it can't be seen. Held here,
     /// not by a view, so only the views that show readings follow it.
     static let mainReadings = WindowReadings(model.live)
+    /// The main window's charts.
+    static let mainChart = ChartScene(store: model.store, ticks: mainReadings.ticks)
 
     /// SwiftUI's openWindow, captured from a view (the AppDelegate has no environment).
     static var openWindow: OpenWindowAction?
@@ -214,6 +216,36 @@ struct ViewMenu: View {
             .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
         }
         Divider()
+        ChartMenu(scene: Shared.mainChart, prefs: Shared.mainChart.prefs, view: Shared.mainChart.view)
+        Divider()
+    }
+}
+
+/// The charts' commands, so everything the pointer can do on a chart is also in the menu bar.
+struct ChartMenu: View {
+    let scene: ChartScene
+    @ObservedObject var prefs: ChartPrefs
+    @ObservedObject var view: ChartViewState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Go Live") { scene.goLive() }
+            .disabled(view.live)
+        Button("Zoom to Fit") { scene.fit() }
+        Toggle("Show Power Chart", isOn: $prefs.showPower)
+        ForEach(ChartQuantity.allCases) { q in
+            Picker("\(q.title) Scale", selection: Binding(get: { prefs.scale(q).mode }, set: { mode in
+                guard mode == .fixed else { return prefs.setMode(mode, for: q) }
+                // The range is asked for in the main window, on the Chart tab.
+                openWindow(id: "main")
+                Shared.ui.tab = .chart
+                prefs.editingScale = q
+            })) {
+                Text("From Zero").tag(YScale.Mode.fromZero)
+                Text("Fit to Data").tag(YScale.Mode.fitData)
+                Text("Fixed Range…").tag(YScale.Mode.fixed)
+            }
+        }
     }
 }
 

@@ -47,7 +47,7 @@ final class WindowReadings: ObservableObject {
     private let source: LiveReadings
     private var watch: Set<AnyCancellable> = []
     private var occlusion: NSObjectProtocol?
-    private weak var window: NSWindow?
+    private(set) weak var window: NSWindow?
     /// Whether readings are being passed on (the window can be seen, or none is attached yet).
     private(set) var visible = true
 

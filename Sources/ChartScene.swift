@@ -1,0 +1,367 @@
+// What the charts show and how the view moves: following live data, or a fixed stretch of the
+// past after a drag, swipe, zoom or step back. Like a logic analyser: "Go Live" returns.
+//
+// A ChartScene works out one ChartFrame (the points, the scales, the marks) whenever the
+// picture changes, and the canvases draw that. While following live data that is once per
+// reading; while looking back, nothing is worked out or drawn until the view moves.
+
+import AppKit
+import Combine
+import SwiftUI
+
+/// The range presets.
+enum ChartWindow: String, CaseIterable, Identifiable {
+    case m1 = "1 min", m5 = "5 min", m30 = "30 min", h2 = "2 h", all = "All"
+    var id: String { rawValue }
+    /// "All" is Zoom to Fit: everything so far, then a fixed view.
+    var label: String { self == .all ? "Fit" : rawValue }
+    var seconds: TimeInterval? {
+        switch self {
+        case .m1: return 60
+        case .m5: return 300
+        case .m30: return 1800
+        case .h2: return 7200
+        case .all: return nil
+        }
+    }
+}
+
+/// The three charts.
+enum ChartQuantity: Int, CaseIterable, Identifiable {
+    case volts, amps, watts
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .volts: return "Voltage"
+        case .amps: return "Current"
+        case .watts: return "Power"
+        }
+    }
+
+    var quantity: Quantity {
+        switch self {
+        case .volts: return .volts
+        case .amps: return .amps
+        case .watts: return .watts
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .volts: return Brand.accent
+        case .amps: return Brand.current
+        case .watts: return Brand.power
+        }
+    }
+
+    /// A flat trace still gets a scale this high, so its labels and grid don't vanish.
+    var minimumSpan: Double {
+        switch self {
+        case .volts: return 1
+        case .amps: return 0.01
+        case .watts: return 0.1
+        }
+    }
+
+    /// The most the supply can put out: the widest a scale ever needs to be.
+    var ceiling: Double {
+        switch self {
+        case .volts: return 31
+        case .amps: return 5.1
+        case .watts: return 160
+        }
+    }
+
+    func value(_ p: ChartPoint) -> Double {
+        switch self {
+        case .volts: return p.v
+        case .amps: return p.i
+        case .watts: return p.p
+        }
+    }
+
+    func value(_ s: Sample) -> Double {
+        switch self {
+        case .volts: return s.v
+        case .amps: return s.i
+        case .watts: return s.p
+        }
+    }
+}
+
+/// Chart settings that are remembered.
+final class ChartPrefs: ObservableObject {
+    @Published var showPower = Prefs.store.object(forKey: "showPower") as? Bool ?? true {
+        didSet { Prefs.store.set(showPower, forKey: "showPower") }
+    }
+    /// The vertical scale of each chart, in ChartQuantity order.
+    @Published var scales: [YScale] = ChartPrefs.loadScales() {
+        didSet { if let d = try? JSONEncoder().encode(scales) { Prefs.store.set(d, forKey: "chartScales") } }
+    }
+    @Published var confirmClear = false
+    /// The chart whose fixed range is being edited.
+    @Published var editingScale: ChartQuantity?
+
+    private static func loadScales() -> [YScale] {
+        let saved = Prefs.store.data(forKey: "chartScales").flatMap { try? JSONDecoder().decode([YScale].self, from: $0) } ?? []
+        return ChartQuantity.allCases.map { saved.indices.contains($0.rawValue) ? saved[$0.rawValue] : YScale() }
+    }
+
+    func scale(_ q: ChartQuantity) -> YScale { scales[q.rawValue] }
+
+    func setMode(_ mode: YScale.Mode, for q: ChartQuantity) {
+        guard scales[q.rawValue].mode != mode else { return }
+        scales[q.rawValue].mode = mode
+    }
+}
+
+/// The moment under the pointer, and the chart it is over.
+final class ChartHover: ObservableObject {
+    @Published var time: Double?
+    @Published var chart: ChartQuantity?
+}
+
+/// Whether the charts follow live data, and how much time they span. Changes rarely, unlike
+/// the frame, so the controls that show it aren't redrawn with every reading.
+final class ChartViewState: ObservableObject {
+    @Published fileprivate(set) var live = true
+    @Published fileprivate(set) var span: TimeInterval = 300
+}
+
+/// Everything a chart canvas needs to draw one picture.
+struct ChartFrame {
+    var start = 0.0  // seconds since 1970
+    var end = 1.0
+    var live = true
+    var points: [ChartPoint] = []
+    /// In ChartQuantity order.
+    var axes = [YAxis](repeating: YAxis(), count: ChartQuantity.allCases.count)
+    var time = TimeAxis(start: 0, end: 1, live: true)
+    var marks: [Double] = []
+    var events: [TimelineEvent] = []
+    /// The stretches in view during which the supply was limiting the current (CC).
+    var limited: [ClosedRange<Double>] = []
+    /// The reading at the right edge: the value shown beside each chart's title.
+    var latest: Sample?
+}
+
+final class ChartScene: ObservableObject {
+    static let spanRange: ClosedRange<TimeInterval> = 10...86_400
+    /// Width of the scale labels to the right of each plot, and height of the time labels
+    /// under it. The same on every chart, so the plots line up.
+    static let labelColumn: CGFloat = 46
+    static let timeRow: CGFloat = 18
+
+    let store: SampleStore
+    let prefs: ChartPrefs
+    let hover = ChartHover()
+    let view = ChartViewState()
+    @Published private(set) var frame = ChartFrame()
+
+    private var end = Date().timeIntervalSince1970  // right edge while not live
+    private var watch: Set<AnyCancellable> = []
+    private var generation = -1
+    private var storeWasEmpty = true
+    /// When each scale first turned out larger than it needs to be (see `axis`).
+    private var roomySince = [Double?](repeating: nil, count: ChartQuantity.allCases.count)
+
+    /// Set by the charts as they are laid out, for turning pointer positions into time and
+    /// finding the chart under the pointer. `plots` are in the chart stack's coordinates.
+    var plotWidth: CGFloat = 600
+    var plots = [CGRect](repeating: .zero, count: ChartQuantity.allCases.count)
+    private var dragStart: Double?
+
+    init(store: SampleStore, ticks: ReadingTicks, prefs: ChartPrefs = ChartPrefs()) {
+        self.store = store
+        self.prefs = prefs
+        // A reading arrived (while the window can be seen).
+        ticks.$count.dropFirst().sink { [weak self] _ in self?.tick() }.store(in: &watch)
+        // A scale setting changed. objectWillChange comes before the change: look just after.
+        prefs.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh(byUser: true) }.store(in: &watch)
+        refresh(byUser: true)
+    }
+
+    // MARK: The frame
+
+    private func tick() {
+        // Not following live data: new readings fall outside the view, so there is nothing to
+        // redraw unless readings were removed or the first ones arrived.
+        guard view.live || store.generation != generation || store.isEmpty != storeWasEmpty else { return }
+        refresh(byUser: false)
+    }
+
+    /// Works out the picture again. `byUser`: the view or a setting was changed, so the scales
+    /// should fit at once; otherwise they are slow to shrink (see `axis`).
+    func refresh(byUser: Bool) {
+        let now = Date().timeIntervalSince1970
+        if view.live { end = now }
+        let start = end - view.span
+        var f = ChartFrame(start: start, end: end, live: view.live)
+        f.points = store.points(from: start, to: view.live ? nil : end, slot: SampleStore.slotWidth(forSpan: view.span))
+        f.time = TimeAxis(start: start, end: end, live: view.live)
+        f.marks = f.time.marks(utcOffset: Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: end))))
+        f.events = Array(store.events(from: start, to: end))
+        f.limited = limitedStretches(f.events, from: start, to: end)
+        f.latest = store.nearest(to: end)
+        let fresh = byUser || !view.live || frame.points.isEmpty || store.generation != generation
+        for q in ChartQuantity.allCases {
+            f.axes[q.rawValue] = axis(q, points: f.points, shown: frame.axes[q.rawValue], fresh: fresh, now: now)
+        }
+        generation = store.generation
+        storeWasEmpty = store.isEmpty
+        frame = f
+    }
+
+    /// When the supply was limiting the current, from the events in view and the state the
+    /// view starts in.
+    private func limitedStretches(_ events: [TimelineEvent], from start: Double, to end: Double) -> [ClosedRange<Double>] {
+        func limiting(at time: Double) -> Bool {
+            guard let s = store.nearest(to: time) else { return false }
+            return s.on && s.flags.contains(.cc) && abs(s.time - time) < SampleStore.gapSeconds
+        }
+        var out: [ClosedRange<Double>] = []
+        var since: Double? = limiting(at: start) ? start : nil
+        for event in events {
+            switch event.kind {
+            case .currentLimit:
+                if since == nil { since = event.time }
+            case .outputOn:
+                // It may have come on straight into the limit, which isn't an event of its own.
+                if since == nil, limiting(at: event.time + 0.2) { since = event.time }
+            case .voltageHeld, .outputOff, .cutOff:
+                if let s = since, event.time > s { out.append(s...event.time) }
+                since = nil
+            }
+        }
+        if let s = since {
+            let last = min(end, store.last?.time ?? end)
+            if last > s { out.append(s...last) }
+        }
+        return out
+    }
+
+    /// The vertical scale for one chart. While following live data, a scale grows at once but
+    /// shrinks only after it has been larger than needed for a few seconds: otherwise it would
+    /// jump every time a peak scrolls out of view.
+    private func axis(_ q: ChartQuantity, points: [ChartPoint], shown: YAxis, fresh: Bool, now: Double) -> YAxis {
+        var lo = Double.infinity, hi = -Double.infinity
+        for p in points {
+            let x = q.value(p)
+            lo = min(lo, x)
+            hi = max(hi, x)
+        }
+        if points.isEmpty { (lo, hi) = (0, 0) }
+        let scale = prefs.scale(q)
+        let needed = ChartMath.axis(min: lo, max: hi, scale: scale, minimumSpan: q.minimumSpan)
+        let k = q.rawValue
+        if fresh || scale.mode == .fixed || needed == shown || !shown.contains(needed) {
+            roomySince[k] = nil
+            return needed
+        }
+        if let since = roomySince[k] {
+            if now - since >= 3 {
+                roomySince[k] = nil
+                return needed
+            }
+        } else {
+            roomySince[k] = now
+        }
+        return shown
+    }
+
+    // MARK: Moving the view
+
+    private var now: Double { Date().timeIntervalSince1970 }
+    private var visibleEnd: Double { view.live ? now : end }
+
+    func goLive() {
+        guard !view.live else { return }
+        view.live = true
+        refresh(byUser: true)
+    }
+
+    /// Moves the view so its right edge is at `e`; reaching now switches back to live.
+    private func setEnd(_ e: Double) {
+        let now = self.now
+        if e >= now {
+            if !view.live { view.live = true }
+        } else {
+            // Don't scroll past the oldest reading (keep at least a tenth of the view on data).
+            let oldest = (store.first?.time ?? now) + view.span * 0.1
+            end = max(e, min(oldest, now))
+            if view.live { view.live = false }
+        }
+        refresh(byUser: true)
+    }
+
+    func pan(by seconds: TimeInterval) { setEnd(visibleEnd + seconds) }
+
+    /// A preset: the width in seconds. The view keeps following, or keeps its right edge.
+    func setSpan(_ seconds: TimeInterval) {
+        view.span = seconds.clamped(to: Self.spanRange)
+        refresh(byUser: true)
+    }
+
+    /// Zooms around `anchor` (the moment under the pointer); following live data, the right
+    /// edge stays at now.
+    func zoom(by factor: Double, around anchor: Double?) {
+        let newSpan = (view.span * factor).clamped(to: Self.spanRange)
+        guard newSpan != view.span else { return }
+        guard !view.live, let anchor else {
+            view.span = newSpan
+            refresh(byUser: true)
+            return
+        }
+        let fromRight = (visibleEnd - anchor) / view.span
+        view.span = newSpan
+        setEnd(anchor + fromRight * newSpan)
+    }
+
+    /// Everything recorded so far, as a fixed view.
+    func fit() {
+        let now = self.now
+        view.span = max(60, now - (store.first?.time ?? now)).clamped(to: Self.spanRange)
+        end = now
+        if view.live { view.live = false }
+        refresh(byUser: true)
+    }
+
+    // MARK: The pointer
+
+    /// The moment at `x` in a plot (all plots share their horizontal layout).
+    func time(atX x: CGFloat) -> Double {
+        let f = Double(x / max(plotWidth, 1)).clamped(to: 0...1)
+        return visibleEnd - view.span * (1 - f)
+    }
+
+    func chart(atY y: CGFloat) -> ChartQuantity? {
+        ChartQuantity.allCases.first { plots[$0.rawValue].minY <= y && y <= plots[$0.rawValue].maxY && plots[$0.rawValue].height > 0 }
+    }
+
+    func hoverMoved(to p: CGPoint) {
+        guard dragStart == nil, p.x >= 0, p.x <= plotWidth, let chart = chart(atY: p.y) else { return hoverEnded() }
+        let t = time(atX: p.x)
+        if hover.chart != chart { hover.chart = chart }
+        if hover.time != t { hover.time = t }
+    }
+
+    func hoverEnded() {
+        if hover.time != nil { hover.time = nil }
+        if hover.chart != nil { hover.chart = nil }
+    }
+
+    /// A drag moves through time; all charts follow.
+    func dragBegan() {
+        dragStart = visibleEnd
+        hoverEnded()
+    }
+
+    func dragMoved(by dx: CGFloat) {
+        guard let dragStart else { return }
+        setEnd(dragStart - Double(dx / max(plotWidth, 1)) * view.span)
+    }
+
+    func dragEnded() { dragStart = nil }
+}

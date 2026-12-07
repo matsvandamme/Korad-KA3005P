@@ -116,6 +116,16 @@ enum Manual {
             - **Zoom:** pinch, or ⌘-scroll, around the pointer. 1 min, 5 min, 30 min and 2 h set the width; **Fit** shows everything recorded so far.
             - **Back to live:** click **Go Live**, press End, or double-click a chart.
             - **Details:** hover over a chart for the time, values, mode and totals at that moment.
+            - **Keys:** ←, → and End work while the charts have the focus. Click a chart first if they don't respond (after typing in a field, for example).
+
+            **What the charts mark:**
+
+            - **Output on and off:** a thin line on every chart, with a power symbol at its top on the voltage chart (a circle for off).
+            - **Current limiting:** a light red band while the supply was limiting the current (CC).
+            - **Cut-offs:** a line with a warning triangle.
+            - **Breaks:** where there are no readings (the supply was disconnected, or the app wasn't running), the line stops and starts again. It isn't drawn straight across.
+
+            **Vertical scale.** Right-click a chart, or use the **View** menu, to choose how its scale is set: **From Zero** (up to the highest value in view), **Fit to Data** (around the values in view) or **Fixed Range…** (a range you type). While the charts follow live data, a scale grows at once when a value needs it but waits a few seconds before shrinking, so it doesn't jump each time a peak scrolls out of view.
 
             The lines show the readings averaged over at least half a second, and over longer stretches when zoomed out, which smooths the measurement noise. The hover details, logs and exports have the exact readings.
 
@@ -156,7 +166,7 @@ enum Manual {
             - ⇧⌘O — Turn output on or off
             - ⌘1 to ⌘5 — Recall memory M1 to M5
             - ⌥⌘1 to ⌥⌘6 — Show a tab
-            - ← and → — Look back and forward in the charts
+            - ← and → — Look back and forward in the charts (click a chart first)
             - End — Go back to live in the charts
             - ⇧⌘E — Export chart history
             - ⌥⌘L — Start or stop logging

@@ -87,6 +87,7 @@ struct ChargerTab: View {
                         m.chargeActive ? m.stopCharge() : m.startCharge()
                     }
                     .disabled(!m.connected || (!m.chargeActive && (problem != nil || m.outputOn || m.seqRunning)))
+                    .help(!m.connected ? "Connect the supply first" : (!m.chargeActive && m.seqRunning ? "Stop the sequence first" : ""))
                     Spacer()
                     Text(m.chargePhase.rawValue)
                         .font(.callout.weight(.semibold))

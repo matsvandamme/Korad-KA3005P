@@ -149,6 +149,8 @@ final class APIServer {
             let seconds = Double(req.query["seconds"] ?? "") ?? 60
             let samples = m.history(seconds: seconds).map { [$0.time, $0.v, $0.i] }
             reply(200, ["columns": ["unix_time", "volts", "amps"], "samples": samples])
+        case ("POST", "/debug/input") where Prefs.testCopy:
+            reply(200, DebugInput.handle(json))
         case ("GET", "/stats"):
             // From every reading in the window, not the thinned /history samples.
             let seconds = Double(req.query["seconds"] ?? "") ?? 60

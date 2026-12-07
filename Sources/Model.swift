@@ -645,6 +645,7 @@ final class PSUModel: ObservableObject {
 
     private func emergencyOff(_ reason: String) {
         lastTrip = reason
+        store.addCutOff(at: Date().timeIntervalSince1970, text: reason)  // marked on the charts
         stopSequence(turnOff: false)
         let restore = ramp?.restore
         ramp = nil

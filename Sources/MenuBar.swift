@@ -1,6 +1,5 @@
 // The menu bar item and its panel.
 
-import Charts
 import SwiftUI
 
 struct MenuLabel: View {
@@ -41,7 +40,8 @@ struct MenuLabel: View {
             return "\(phase) \(Self.number(live.now.ah * 1000, width: 5, decimals: 0)) mAh"
         }
         if m.seqRunning, let i = m.seqIndex { return "Step \(i + 1)/\(m.steps.count)" }
-        guard m.outputOn else { return nil }
+        // Hidden from the menu bar: nothing to make with every reading.
+        guard m.outputOn, s.showMenuBarItem else { return nil }
         switch s.menuLabel {
         case .voltsAmps: return "\(Self.number(live.now.vout, width: 5, decimals: 2)) V  \(Self.number(live.now.iout, width: 5, decimals: 3)) A"
         case .watts: return "\(Self.number(live.now.power, width: 6, decimals: 2)) W"
@@ -103,6 +103,7 @@ struct MenuPanel: View {
             }
             .font(.system(size: 24, weight: .medium, design: .monospaced))
             .foregroundStyle(Brand.ink)
+            .opacity(m.connected ? 1 : 0.4)  // not connected: these are the last values, not live ones
 
             PanelSparklines(store: m.store, ticks: readings.ticks)
 
@@ -233,24 +234,5 @@ struct PanelSparklines: View {
         }
         .frame(height: 64)
         .help("Last minute: voltage (blue) and current (red)")
-    }
-}
-
-/// A bare line chart, no axes, for the menu bar panel.
-struct Sparkline: View {
-    let data: [ChartPoint]
-    let value: KeyPath<ChartPoint, Double>
-    let color: Color
-
-    var body: some View {
-        Chart(data, id: \.t) { s in
-            LineMark(x: .value("Time", s.t), y: .value("Value", s[keyPath: value]))
-                .foregroundStyle(color)
-                .lineStyle(StrokeStyle(lineWidth: 1.5))
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .accessibilityHidden(true)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Brand.card))
     }
 }

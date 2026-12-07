@@ -42,6 +42,21 @@ struct RangeStats: Equatable {
     var gaps = 0
 }
 
+/// Something that happened at a moment in the history, marked on the charts.
+struct TimelineEvent: Equatable {
+    enum Kind: Equatable {
+        case outputOn, outputOff
+        /// The supply started limiting the current (CC), or went back to holding the voltage (CV).
+        case currentLimit, voltageHeld
+        /// The app switched the output off: a cut-off or a limit. `text` says which.
+        case cutOff
+    }
+
+    var time: Double
+    var kind: Kind
+    var text: String?
+}
+
 final class SampleStore {
     /// Readings older than this are dropped.
     static let maxAge: TimeInterval = 24 * 3600
@@ -57,6 +72,14 @@ final class SampleStore {
     /// chart of any span reads a few thousand slots instead of every reading in view.
     private var levels = [Level(width: 0.5), Level(width: 5), Level(width: 30)]
     private var lastTrim = 0.0
+    /// Output on/off and CV/CC changes worked out from the readings, and the cut-offs the app
+    /// reports, in time order.
+    private(set) var events: [TimelineEvent] = []
+    private var cutOffs: [TimelineEvent] = []
+    private var tracker = EventTracker()
+    /// Goes up when readings are removed or replaced (not when one is added), so a chart that
+    /// isn't following live data knows its picture is out of date.
+    private(set) var generation = 0
 
     var count: Int { samples.count }
     var isEmpty: Bool { samples.isEmpty }
@@ -91,6 +114,7 @@ final class SampleStore {
         }
         samples.append(s)
         for k in levels.indices { levels[k].add(s) }
+        if let event = tracker.see(s) { events.append(event) }
         // Dropping the oldest readings moves the whole array, so do it in batches.
         if s.time - lastTrim > 600 {
             lastTrim = s.time
@@ -101,11 +125,35 @@ final class SampleStore {
     func removeAll() {
         samples.removeAll()
         for k in levels.indices { levels[k].removeAll() }
+        events.removeAll()
+        cutOffs.removeAll()
+        tracker = EventTracker()
+        generation &+= 1
+    }
+
+    /// Marks a cut-off (or another reason the app switched the output off) on the timeline.
+    func addCutOff(at time: Double, text: String) {
+        let event = TimelineEvent(time: time, kind: .cutOff, text: text)
+        cutOffs.append(event)
+        events.insert(event, at: events.firstIndex { $0.time > time } ?? events.count)
+    }
+
+    /// The events from `start` to `end`.
+    func events(from start: Double, to end: Double) -> ArraySlice<TimelineEvent> {
+        var lo = 0, hi = events.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if events[mid].time < start { lo = mid + 1 } else { hi = mid }
+        }
+        var stop = lo
+        while stop < events.count, events[stop].time <= end { stop += 1 }
+        return events[lo..<stop]
     }
 
     /// Replaces everything (demo mode's swap, a recording that was opened).
     func replaceAll(_ new: ContiguousArray<Sample>) {
         samples = new
+        cutOffs.removeAll()
         rebuildLevels()
     }
 
@@ -121,13 +169,62 @@ final class SampleStore {
         samples.removeFirst(n)
         // The oldest reading left starts the history: nothing comes before it.
         if !samples.isEmpty { samples[0].flags.insert(.gapBefore) }
-        for k in levels.indices { levels[k].trim(before: samples.first?.time ?? time) }
+        let oldest = samples.first?.time ?? time
+        for k in levels.indices { levels[k].trim(before: oldest) }
+        events.removeAll { $0.time < oldest }
+        cutOffs.removeAll { $0.time < oldest }
+        generation &+= 1
     }
 
     private func rebuildLevels() {
         for k in levels.indices {
             levels[k].removeAll()
             for s in samples { levels[k].add(s) }
+        }
+        tracker = EventTracker()
+        events = samples.compactMap { tracker.see($0) }
+        let last = samples.last?.time ?? 0
+        cutOffs.removeAll { $0.time > last }
+        for event in cutOffs { events.insert(event, at: events.firstIndex { $0.time > event.time } ?? events.count) }
+        generation &+= 1
+    }
+
+    /// Follows the output and the CV/CC mode from reading to reading. A change counts once it
+    /// shows on two readings in a row (the status is one raw byte, and a single odd one mustn't
+    /// leave a mark), and is dated at the first of the two. After a break in the readings the
+    /// state is taken as found: when it changed isn't known.
+    private struct EventTracker {
+        var known = false
+        var on = false, cc = false
+        var pendingOn: Double?, pendingCC: Double?
+
+        mutating func see(_ s: Sample) -> TimelineEvent? {
+            let nowOn = s.on, nowCC = s.on && s.flags.contains(.cc)
+            if !known || s.flags.contains(.gapBefore) {
+                known = true
+                (on, cc, pendingOn, pendingCC) = (nowOn, nowCC, nil, nil)
+                return nil
+            }
+            if nowOn != on {
+                if let since = pendingOn {
+                    (on, pendingOn, pendingCC) = (nowOn, nil, nil)
+                    cc = nowCC  // the mode it came on in (or none, once off) isn't a change of its own
+                    return TimelineEvent(time: since, kind: nowOn ? .outputOn : .outputOff)
+                }
+                pendingOn = s.time
+                return nil
+            }
+            pendingOn = nil
+            if nowCC != cc {
+                if let since = pendingCC {
+                    (cc, pendingCC) = (nowCC, nil)
+                    return TimelineEvent(time: since, kind: nowCC ? .currentLimit : .voltageHeld)
+                }
+                pendingCC = s.time
+                return nil
+            }
+            pendingCC = nil
+            return nil
         }
     }
 

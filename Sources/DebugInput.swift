@@ -1,0 +1,89 @@
+// For testing a test copy (KA3005P_DEMO) without touching the real pointer or keyboard: the
+// API route POST /debug/input makes the main window handle a made-up click, drag, scroll or
+// key, and reports what the charts show afterwards. Not available in the normal app.
+
+import AppKit
+
+enum DebugInput {
+    /// `x`, `y`: points from the top-left corner of the window (a window screenshot's pixels
+    /// divided by the screen's scale).
+    static func handle(_ body: [String: Any]) -> [String: Any] {
+        guard let window = Shared.mainReadings.window, let content = window.contentView else { return ["error": "The main window isn't open"] }
+        func number(_ key: String) -> Double { (body[key] as? NSNumber)?.doubleValue ?? 0 }
+        let type = body["type"] as? String ?? ""
+        let at = NSPoint(x: number("x"), y: window.frame.height - number("y"))
+        var flags: NSEvent.ModifierFlags = []
+        if body["cmd"] as? Bool == true { flags.insert(.command) }
+        if body["shift"] as? Bool == true { flags.insert(.shift) }
+        if body["option"] as? Bool == true { flags.insert(.option) }
+        let time = ProcessInfo.processInfo.systemUptime
+
+        func mouse(_ kind: NSEvent.EventType, _ p: NSPoint, clicks: Int = 1) {
+            if let e = NSEvent.mouseEvent(with: kind, location: p, modifierFlags: flags, timestamp: time, windowNumber: window.windowNumber,
+                                          context: nil, eventNumber: 0, clickCount: clicks, pressure: kind == .leftMouseUp ? 0 : 1) {
+                window.sendEvent(e)
+            }
+        }
+        var extra: [String: Any] = [:]
+        switch type {
+        case "click":
+            mouse(.leftMouseDown, at)
+            mouse(.leftMouseUp, at)
+        case "dbl":
+            for n in 1...2 {
+                mouse(.leftMouseDown, at, clicks: n)
+                mouse(.leftMouseUp, at, clicks: n)
+            }
+        case "drag":
+            let to = NSPoint(x: number("x2"), y: at.y)
+            mouse(.leftMouseDown, at)
+            for k in 1...10 { mouse(.leftMouseDragged, NSPoint(x: at.x + (to.x - at.x) * CGFloat(k) / 10, y: at.y)) }
+            mouse(.leftMouseUp, to)
+        case "scroll":
+            // Delivered straight to the view under the point, as a trackpad scroll in pixels.
+            guard let view = content.hitTest(content.convert(at, from: nil)),
+                  let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(number("dy")), wheel2: Int32(number("dx")), wheel3: 0) else { break }
+            cg.flags = flags.contains(.command) ? .maskCommand : []
+            // Screen coordinates with the origin at the top-left of the main display.
+            let screen = window.convertPoint(toScreen: at)
+            cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
+            if let e = NSEvent(cgEvent: cg) { view.scrollWheel(with: e) }
+            extra["view"] = String(describing: Swift.type(of: view))
+        case "key":
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time, windowNumber: window.windowNumber,
+                                        context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(number("code"))) {
+                window.sendEvent(e)
+            }
+        case "hover":
+            if let view = content.hitTest(content.convert(at, from: nil)) as? ChartEventView {
+                Shared.mainChart.hoverMoved(to: view.convert(at, from: nil))
+            } else {
+                Shared.mainChart.hoverEnded()
+            }
+        case "menu":
+            // The context menu's items at the point; "choose" picks one by title.
+            guard let view = content.hitTest(content.convert(at, from: nil)),
+                  let e = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: flags, timestamp: time, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+                  let menu = view.menu(for: e) else { break }
+            extra["menu"] = menu.items.map { $0.isSeparatorItem ? "-" : ($0.state == .on ? "✓ " : "") + $0.title }
+            if let choose = body["choose"] as? String, let item = menu.items.first(where: { $0.title == choose }), let action = item.action {
+                NSApp.sendAction(action, to: item.target, from: item)
+            }
+        default:
+            return ["error": "Unknown input type \(type)"]
+        }
+        let scene = Shared.mainChart
+        let f = scene.frame
+        var out: [String: Any] = [
+            "live": f.live, "span": f.end - f.start, "end_ago": Date().timeIntervalSince1970 - f.end, "points": f.points.count,
+            "axes": f.axes.map { [$0.lower, $0.upper, $0.step] }, "events": f.events.count,
+            "hover_time_ago": scene.hover.time.map { Date().timeIntervalSince1970 - $0 } as Any? ?? NSNull(),
+            "hover_chart": scene.hover.chart?.title as Any? ?? NSNull(),
+            "first_responder": window.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none",
+            "scales": scene.prefs.scales.map { $0.mode.rawValue },
+        ]
+        out.merge(extra) { a, _ in a }
+        return out
+    }
+}
