@@ -113,6 +113,8 @@ enum Manual {
             - **Back to live:** click **Go Live**, press End, or double-click a chart.
             - **Details:** hover over a chart for the time, values, mode and totals at that moment.
 
+            The lines show the readings averaged over at least half a second, and over longer stretches when zoomed out, which smooths the measurement noise. The hover details, logs and exports have the exact readings.
+
             The app keeps the last 24 hours of readings.
 
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L) or use the **Log & API** tab. Files are saved in ~/Library/Application Support/KA3005P/logs.
