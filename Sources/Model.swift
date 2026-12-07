@@ -213,8 +213,11 @@ final class PSUModel: ObservableObject {
 
     /// The KA3005P's USB IDs (vendor 0x0416, product 0x5011, "USB Virtual COM").
     static func isKorad(_ path: String, _ device: USBDevice?) -> Bool {
-        if device?.vendorID == 0x0416, device?.productID == 0x5011 { return true }
-        return path.contains("usbmodemNT")  // the serial number in the port name, for other firmware
+        hasKoradIDs(device) || path.contains("usbmodemNT")  // the serial number in the name, for other firmware
+    }
+
+    static func hasKoradIDs(_ device: USBDevice?) -> Bool {
+        device?.vendorID == 0x0416 && device?.productID == 0x5011
     }
 
     /// Finds the supply among the serial ports. Only a port that looks like a KA3005P is ever
@@ -223,10 +226,17 @@ final class PSUModel: ObservableObject {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
         let found = names.filter { $0.hasPrefix("cu.usbmodem") }.sorted().map { "/dev/" + $0 }
         if found != ports {
+            // A port that just appeared belongs to a device that's still starting up: give it a moment.
+            if !Set(found).subtracting(ports).isEmpty { nextRetry = max(nextRetry, Date().addingTimeInterval(1.5)) }
             ports = found
-            portDevices = Dictionary(uniqueKeysWithValues: found.compactMap { p in usbDevice(p).map { (p, $0) } })
             notKoradPorts.formIntersection(found)
         }
+        // Look up ports without USB details again: right after a device appears they can be missing.
+        var devices = portDevices.filter { ports.contains($0.key) }
+        for p in ports where devices[p] == nil {
+            if let d = usbDevice(p) { devices[p] = d }
+        }
+        if devices != portDevices { portDevices = devices }  // publish only real changes
         if connected, ports.contains(selectedPort) { return }
         let supply = ports.first { Self.isKorad($0, portDevices[$0]) && !notKoradPorts.contains($0) } ?? ""
         if supply != selectedPort { selectedPort = supply }
@@ -238,7 +248,14 @@ final class PSUModel: ObservableObject {
         queue.async {
             do {
                 let dev = try KA3005P(path: path)
-                let id = try dev.identify()
+                // Just after it's plugged in or switched on, the supply answers *IDN? with nothing
+                // for a moment: that means "not ready yet", not "not a Korad".
+                var id = try dev.identify()
+                for _ in 0..<3 where id.isEmpty {
+                    usleep(300_000)
+                    id = try dev.identify()
+                }
+                if id.isEmpty { throw PSUError.io("The supply isn't answering yet") }
                 guard id.hasPrefix("KORAD") else { throw PSUError.notKorad(id) }
                 // Unreadable settings: apply the remembered ones so the display is true.
                 try dev.setOVP(ovp)
@@ -257,7 +274,11 @@ final class PSUModel: ObservableObject {
                 DispatchQueue.main.async {
                     self.connecting = false
                     self.error = error.localizedDescription
-                    if case PSUError.notKorad = error { self.notKoradPorts.insert(path) }
+                    // Skip a port that clearly answered as something else, but never one with the
+                    // KA3005P's USB IDs.
+                    if case PSUError.notKorad = error, !Self.hasKoradIDs(self.portDevices[path]) {
+                        self.notKoradPorts.insert(path)
+                    }
                     self.nextRetry = Date().addingTimeInterval(2)
                 }
             }
