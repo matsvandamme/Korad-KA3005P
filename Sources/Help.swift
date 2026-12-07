@@ -121,7 +121,7 @@ enum Manual {
 
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L) or use the **Log & API** tab. Files are saved in ~/Library/Application Support/KA3005P/logs.
 
-            To save the chart history, choose **File › Export Chart History…** (⇧⌘E).
+            To save the chart history, choose **File › Export Chart History…** (⇧⌘E). The export has the same columns as a log: time, elapsed seconds, the setpoints, volts, amps, watts, mode, and the Ah and Wh totals.
             """),
         ManualTopic(id: "menubar", title: "Menu bar", symbol: "menubar.rectangle", body: """
             While the output is on, the menu bar shows the voltage and current. You can choose watts, volts or an icon instead in Settings.

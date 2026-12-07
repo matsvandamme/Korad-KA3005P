@@ -90,7 +90,7 @@ struct ChargerTab: View {
                         LabeledContent("Elapsed") { Text(hms(Date().timeIntervalSince(started))).monospacedDigit() }
                     }
                     LabeledContent("Battery") {
-                        Text(String(format: "%.2f V   %.3f A", m.vout, m.iout)).monospacedDigit()
+                        Text(Fmt.value(m.vout, .volts) + "   " + Fmt.value(m.iout, .amps)).monospacedDigit()
                     }
                     LabeledContent("Charged") {
                         Text(String(format: "%.0f mAh   %.2f Wh", m.ah * 1000, m.wh)).monospacedDigit()
@@ -193,7 +193,7 @@ struct MemoryTab: View {
                 ForEach(0..<5, id: \.self) { i in
                     GridRow {
                         Text("M\(i + 1)").bold()
-                        Text(m.memories[i].map { String(format: "%.2f V  %.3f A", $0.volts, $0.amps) } ?? "—")
+                        Text(m.memories[i].map { Fmt.value($0.volts, .volts) + "  " + Fmt.value($0.amps, .amps) } ?? "—")
                             .monospacedDigit()
                             .frame(width: 130, alignment: .leading)
                         NumberField(value: $form.volts[i], digits: 2, live: true, label: "M\(i + 1) volts")

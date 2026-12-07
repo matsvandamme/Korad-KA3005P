@@ -6,14 +6,6 @@ import AppKit
 import Foundation
 import UserNotifications
 
-/// A point on the charts: the average of the readings in one time slot.
-struct ChartPoint {
-    let t: Date
-    let v: Double
-    let i: Double
-    let p: Double
-}
-
 /// Soft limits and automatic cut-offs. Every setpoint path goes through PSUModel.apply,
 /// which enforces maxVolts/maxAmps; the cut-offs are checked on every reading.
 struct Limits: Codable, Equatable {
@@ -55,14 +47,13 @@ final class PSUModel: ObservableObject {
 
     static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0, 30.0]
     static let quickAmps = [0.05, 0.1, 0.5, 1.0, 2.0, 5.0]
-    private static let historyCap = 600_000  // ~24 h at ~6.7 readings per second, ~35 MB
 
     // Demo mode: a simulated supply (Simulator.swift) stands in for the real one. Never
     // remembered between launches, and no serial port is opened while it's on.
     @Published private(set) var demo = Prefs.startInDemo
     @Published private(set) var demoLoad = Prefs.startLoad
     /// The real readings, set aside while demo mode fills the charts with simulated ones.
-    private var historyBeforeDemo: [Sample]?
+    private var historyBeforeDemo: ContiguousArray<Sample>?
     /// Goes up when the supply being talked to changes (demo mode on or off). An answer from
     /// the previous one that arrives afterwards is dropped instead of being taken for a reading.
     private var deviceEpoch = 0
@@ -126,9 +117,11 @@ final class PSUModel: ObservableObject {
     @Published var ah = 0.0
     @Published var wh = 0.0
     @Published var outputOnSince: Date?
-    /// Not @Published: Published's accessor has no in-place modify, so every append copied the
-    /// whole array (up to 34 MB per reading at a full day). Views follow `historyRevision`.
-    private(set) var history: [Sample] = []
+    /// Every reading of the last 24 hours (SampleStore.swift). Not published: views follow
+    /// `historyRevision`.
+    let store = SampleStore()
+    /// The Ah and Wh totals were reset since the last reading (noted on the next one).
+    private var totalsWereReset = false
     /// Counts readings and clears: the charts' signal that there's something new to draw.
     @Published private(set) var historyRevision = 0
     @Published var logURL: URL?
@@ -208,7 +201,7 @@ final class PSUModel: ObservableObject {
         limits = (PSUModel.load("limits") ?? Limits()).clamped()
         steps = PSUModel.load("steps") ?? [Step(volts: 3.3, amps: 0.5, seconds: 5), Step(volts: 5, amps: 0.5, seconds: 5)]
         notificationsOn = Prefs.store.bool(forKey: "notifications")
-        if let hours = Prefs.startHistoryHours { history = Self.madeUpHistory(hours: min(hours, 24)) }
+        if let hours = Prefs.startHistoryHours { store.replaceAll(Self.madeUpHistory(hours: min(hours, 24))) }
         refreshPorts()
         // A reading cycle (VOUT, IOUT, STATUS) takes ~0.12 s, so this polls about 6 times a second.
         let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
@@ -321,22 +314,24 @@ final class PSUModel: ObservableObject {
 
     /// Readings for a test copy to start with (KA3005P_DEMO_HISTORY): a board that idles with
     /// bursts, the voltage changed every ten minutes, a ten-minute break every three hours.
-    private static func madeUpHistory(hours: Double) -> [Sample] {
+    private static func madeUpHistory(hours: Double) -> ContiguousArray<Sample> {
         let step = 0.15, now = Date()
         let count = Int(hours * 3600 / step)
-        var out: [Sample] = []
+        var out = ContiguousArray<Sample>()
         out.reserveCapacity(count)
         var ah = 0.0, wh = 0.0
         for k in 0..<count {
             let ago = Double(count - k) * step
             let t = Double(k) * step
-            if t.truncatingRemainder(dividingBy: 10_800) > 10_200 { continue }  // switched off for a while
+            let afterBreak = t.truncatingRemainder(dividingBy: 10_800) < step  // it was off for a while
+            if t.truncatingRemainder(dividingBy: 10_800) > 10_200 { continue }
             let v = [3.3, 5.0, 9.0, 12.0][Int(t / 600) % 4]
             let watts = (t.truncatingRemainder(dividingBy: 4) < 0.6 ? 2.4 : 0.6) * (1 + 0.08 * sin(t / 7))
             let i = ((watts / v) * 1000).rounded() / 1000
             ah += i * step / 3600
             wh += v * i * step / 3600
-            out.append(Sample(t: now.addingTimeInterval(-ago), v: v, i: i, mode: "CV", ah: ah, wh: wh))
+            out.append(Sample(t: now.addingTimeInterval(-ago), v: v, i: i, vset: v, iset: 1, on: true, ah: ah, wh: wh,
+                              flags: afterBreak || out.isEmpty ? .gapBefore : []))
         }
         return out
     }
@@ -375,10 +370,10 @@ final class PSUModel: ObservableObject {
         resetTotals()
         // The charts show one or the other, never simulated readings among real ones.
         if on {
-            historyBeforeDemo = history
-            history = []
+            historyBeforeDemo = store.samples
+            store.removeAll()
         } else {
-            history = historyBeforeDemo ?? []
+            store.replaceAll(historyBeforeDemo ?? [])
             historyBeforeDemo = nil
             nextRetry = .distantPast
         }
@@ -656,6 +651,7 @@ final class PSUModel: ObservableObject {
     func resetTotals() {
         ah = 0
         wh = 0
+        totalsWereReset = true
     }
 
     // MARK: Readings
@@ -682,11 +678,15 @@ final class PSUModel: ObservableObject {
                 wh += vout * iout * dt / 3600
             }
         }
+        // The first reading after connecting follows a break, however short the wait was.
+        var flags: Sample.Flags = lastSample == nil ? .gapBefore : []
+        if totalsWereReset { flags.insert(.totalsReset) }
+        totalsWereReset = false
         lastSample = now
-        history.append(Sample(t: now, v: vout, i: iout, mode: mode, ah: ah, wh: wh))
-        if history.count > Self.historyCap { history.removeFirst(Self.historyCap / 10) }
+        let sample = Sample(t: now, v: vout, i: iout, vset: vset, iset: iset, on: outputOn, cc: !cv, ah: ah, wh: wh, flags: flags)
+        store.append(sample)
         historyRevision &+= 1
-        writeLogRow(now)
+        writeLogRow(sample)
 
         if outputOn, !wasOn {
             outputOnSince = now
@@ -766,94 +766,17 @@ final class PSUModel: ObservableObject {
 
     // MARK: History and logging
 
-    /// History for the API and MCP server: the last `window` seconds, bucketed to ~`points`
-    /// samples, keeping each bucket's highest-current sample so short spikes stay visible.
-    func chartData(window: TimeInterval?, points: Int = 600) -> [Sample] {
-        chartData(from: window.map { Date().addingTimeInterval(-$0) }, to: nil, points: points)
+    /// For the API's /history: the last `seconds`, thinned to about 500 readings, keeping each
+    /// bucket's highest-current reading so short spikes stay visible.
+    func history(seconds: Double) -> [Sample] {
+        store.peaks(from: Date().timeIntervalSince1970 - seconds, to: nil, points: 500)
     }
-
-    var firstSampleTime: Date? { history.first?.t }
-
-    /// Index of the first reading at or after `t`.
-    private func historyIndex(_ t: Date) -> Int {
-        var lo = 0, hi = history.count
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if history[mid].t < t { lo = mid + 1 } else { hi = mid }
-        }
-        return lo
-    }
-
-    /// Readings from one before `start` to one after `end` (nil: open-ended), so a line drawn
-    /// through them runs to the edges of the view.
-    private func historyRange(from start: Date?, to end: Date?) -> Range<Int> {
-        let lo = start.map { max(historyIndex($0) - 1, 0) } ?? 0
-        let hi = end.map { min(historyIndex($0) + 1, history.count) } ?? history.count
-        return lo < hi ? lo..<hi : 0..<0
-    }
-
-    /// The reading closest to `t`, for the chart's hover readout and latest values.
-    func sample(near t: Date) -> Sample? {
-        guard !history.isEmpty else { return nil }
-        let k = min(historyIndex(t), history.count - 1)
-        if k > 0, t.timeIntervalSince(history[k - 1].t) < history[k].t.timeIntervalSince(t) { return history[k - 1] }
-        return history[k]
-    }
-
-    /// Readings between two moments (nil: open-ended), thinned to about `points`.
-    func chartData(from start: Date?, to end: Date?, points: Int = 600) -> [Sample] {
-        let slice = history[historyRange(from: start, to: end)]
-        guard slice.count > points else { return Array(slice) }
-        let bucket = Int((Double(slice.count) / Double(points)).rounded(.up))
-        var out: [Sample] = []
-        out.reserveCapacity(points + 1)
-        var i = slice.startIndex
-        while i < slice.endIndex {
-            let end = min(i + bucket, slice.endIndex)
-            out.append(slice[i..<end].max { $0.i < $1.i }!)
-            i = end
-        }
-        return out
-    }
-
-    /// The chart lines: readings averaged per `slot` seconds (at least half a second, which
-    /// smooths the measurement noise). Slots sit on a fixed clock grid, so the same readings
-    /// stay together as the chart scrolls and the line keeps its shape; grouping from the
-    /// first reading in view made it jump on every update. Power is averaged per reading, not
-    /// computed from the averaged volts and amps.
-    func chartPoints(from start: Date?, to end: Date?, slot: TimeInterval) -> [ChartPoint] {
-        let slot = max(slot, 0.5)
-        // A slot either side, so the line still runs to the edges.
-        let r = historyRange(from: start?.addingTimeInterval(-slot), to: end?.addingTimeInterval(slot))
-        guard !r.isEmpty else { return [] }
-        let base = history[r.lowerBound].t.timeIntervalSince1970
-        var out: [ChartPoint] = []
-        var key = -Double.infinity, n = 0.0, st = 0.0, sv = 0.0, si = 0.0, sp = 0.0
-        func flush() {
-            guard n > 0 else { return }
-            out.append(ChartPoint(t: Date(timeIntervalSince1970: base + st / n), v: sv / n, i: si / n, p: sp / n))
-        }
-        for s in history[r] {
-            let t = s.t.timeIntervalSince1970
-            let k = (t / slot).rounded(.down)
-            if k != key {
-                flush()
-                key = k; n = 0; st = 0; sv = 0; si = 0; sp = 0
-            }
-            n += 1; st += t - base; sv += s.v; si += s.i; sp += s.p
-        }
-        flush()
-        return out
-    }
-
-    func history(seconds: Double) -> [Sample] { chartData(window: seconds, points: 500) }
 
     func clearHistory() {
-        history.removeAll()
+        store.removeAll()
         historyRevision &+= 1
     }
 
-    private static let csvHeader = "time,elapsed_s,set_v,set_a,volts,amps,watts,mode,amp_hours,watt_hours\n"
 
     static var logDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -866,7 +789,7 @@ final class PSUModel: ObservableObject {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss"
         let url = dir.appendingPathComponent("ka3005p-\(demo ? "demo-" : "")\(f.string(from: Date())).csv")
-        FileManager.default.createFile(atPath: url.path, contents: Data(Self.csvHeader.utf8))
+        FileManager.default.createFile(atPath: url.path, contents: Data(HistoryCSV.header.utf8))
         guard let h = try? FileHandle(forWritingTo: url), (try? h.seekToEnd()) != nil else { message = "Can't write \(url.path)"; return }
         logHandle = h
         logStart = Date()
@@ -881,19 +804,13 @@ final class PSUModel: ObservableObject {
 
     private let logTime = HistoryCSV.timeFormatter()
 
-    private func csvRow(_ s: Sample, since start: Date) -> String {
-        String(format: "%@,%.3f,%.2f,%.3f,%.2f,%.3f,%.3f,%@,%.6f,%.6f\n",
-               logTime.string(from: s.t),
-               s.t.timeIntervalSince(start), vset, iset, s.v, s.i, s.p, mode, ah, wh)
-    }
-
-    private func writeLogRow(_ now: Date) {
-        guard let h = logHandle, let last = history.last else { return }
+    private func writeLogRow(_ sample: Sample) {
+        guard let h = logHandle else { return }
         // Unbuffered, so a crash loses nothing. write(contentsOf:) throws on a full or vanished
         // disk; the older write(_:) raised an exception there, which ended the app and with it
         // the limits and cut-offs.
         do {
-            try h.write(contentsOf: Data(csvRow(last, since: logStart).utf8))
+            try h.write(contentsOf: Data(HistoryCSV.row(sample, since: logStart.timeIntervalSince1970, time: logTime).utf8))
         } catch {
             let name = logURL?.lastPathComponent ?? "the log"
             stopLogging()
@@ -907,7 +824,7 @@ final class PSUModel: ObservableObject {
 
     func exportHistory() {
         guard !exporting else { return }
-        guard !history.isEmpty else {
+        guard !store.isEmpty else {
             message = "There are no readings to export yet"
             return
         }
@@ -917,7 +834,7 @@ final class PSUModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // The rows are formatted and written off the main thread: polling, and with it the
         // safety cut-offs, runs there and a full day of readings takes seconds to write.
-        let samples = history  // shares storage until the next reading; then one copy
+        let samples = store.samples  // shares storage until the next reading; then one copy
         exporting = true
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try HistoryCSV.write(samples, to: url) }

@@ -147,8 +147,20 @@ final class APIServer {
             reply(200, m.statusDict())
         case ("GET", "/history"):
             let seconds = Double(req.query["seconds"] ?? "") ?? 60
-            let samples = m.history(seconds: seconds).map { [$0.t.timeIntervalSince1970, $0.v, $0.i] }
+            let samples = m.history(seconds: seconds).map { [$0.time, $0.v, $0.i] }
             reply(200, ["columns": ["unix_time", "volts", "amps"], "samples": samples])
+        case ("GET", "/stats"):
+            // From every reading in the window, not the thinned /history samples.
+            let seconds = Double(req.query["seconds"] ?? "") ?? 60
+            let now = Date().timeIntervalSince1970
+            guard let s = m.store.stats(from: now - seconds, to: nil) else {
+                reply(409, ["error": "No readings in the last \(Fmt.field(seconds, maxDecimals: 1)) s"])
+                return
+            }
+            func quantity(_ q: QuantityStats) -> [String: Any] { ["min": q.min, "max": q.max, "mean": q.mean, "rms": q.rms] }
+            reply(200, ["from": s.start, "to": s.end, "duration_s": s.duration, "samples": s.count, "gaps": s.gaps,
+                        "volts": quantity(s.volts), "amps": quantity(s.amps), "watts": quantity(s.watts),
+                        "mah": s.ampHours * 1000, "wh": s.wattHours])
         case ("POST", "/set"):
             let volts = json["volts"] as? Double, amps = json["amps"] as? Double
             if volts == nil && amps == nil { return bad("Give volts and/or amps") }
@@ -212,7 +224,7 @@ final class APIServer {
             m.startCharge(s, done: respond)
         case ("POST", "/charge/stop"):
             m.stopCharge(done: respond)
-        case (_, "/status"), (_, "/history"), (_, "/set"), (_, "/output"), (_, "/protection"),
+        case (_, "/status"), (_, "/history"), (_, "/stats"), (_, "/set"), (_, "/output"), (_, "/protection"),
              (_, "/recall"), (_, "/save"), (_, "/sequence/stop"), (_, "/sequence/run"),
              (_, "/memories"), (_, "/memories/read"), (_, "/memory"), (_, "/charge/start"), (_, "/charge/stop"):
             reply(405, ["error": "Wrong method for \(req.path)"])

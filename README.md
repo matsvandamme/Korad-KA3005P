@@ -209,7 +209,8 @@ curl -X POST -H 'Content-Type: application/json' -d '{"volts": 5, "amps": 0.5}' 
 | Endpoint | Body |
 |---|---|
 | `GET /status` | (`"demo": true` while the simulated supply of demo mode is in use) |
-| `GET /history?seconds=60` | |
+| `GET /history?seconds=60` | (up to about 500 samples, keeping short current peaks) |
+| `GET /stats?seconds=60` | min, max, mean and RMS of volts, amps and watts, plus mAh and Wh, from every reading |
 | `POST /set` | `{"volts": 5, "amps": 0.5}` (either or both) |
 | `POST /output` | `{"on": true}` (soft start applies when switching on, off is immediate; `"soft": true/false` overrides) |
 | `POST /protection` | `{"ovp": true, "ocp": false}` (either or both) |

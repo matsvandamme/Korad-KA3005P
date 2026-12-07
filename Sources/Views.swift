@@ -165,14 +165,14 @@ struct ControlPanel: View {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                 // Max voltage is blocked while the output is on: one click would put the full
                 // soft-limit voltage on whatever is connected.
-                SetpointRow(label: "Voltage", text: $m.voltsText, current: String(format: "%.2f V", m.vset),
-                            placeholder: String(format: "%.2f", m.vset), max: m.limits.maxVolts,
+                SetpointRow(label: "Voltage", text: $m.voltsText, current: Fmt.value(m.vset, .volts),
+                            placeholder: Fmt.value(m.vset, .volts, unit: false), max: m.limits.maxVolts,
                             maxEnabled: !m.outputOn,
                             maxHelp: m.outputOn ? "Turn the output off to jump to max voltage"
                                                 : String(format: "Set to the %.2f V soft limit", m.limits.maxVolts),
                             focus: $focus, field: .volts) { m.apply(volts: $0) }
-                SetpointRow(label: "Current", text: $m.ampsText, current: String(format: "%.3f A", m.iset),
-                            placeholder: String(format: "%.3f", m.iset), max: m.limits.maxAmps,
+                SetpointRow(label: "Current", text: $m.ampsText, current: Fmt.value(m.iset, .amps),
+                            placeholder: Fmt.value(m.iset, .amps, unit: false), max: m.limits.maxAmps,
                             maxEnabled: true,
                             maxHelp: String(format: "Set to the %.3f A soft limit", m.limits.maxAmps),
                             focus: $focus, field: .amps) { m.apply(amps: $0) }
@@ -252,7 +252,7 @@ struct ControlPanel: View {
             }
 
             HStack {
-                Text(String(format: "%.4f Ah   %.4f Wh", m.ah, m.wh))
+                Text(Fmt.value(m.ah, .ampHours) + "   " + Fmt.value(m.wh, .wattHours))
                 if let since = m.outputOnSince { Text("  on " + hms(Date().timeIntervalSince(since))) }
                 Spacer()
                 Button("Reset") { m.resetTotals() }.controlSize(.small)
@@ -643,8 +643,9 @@ struct ChartTab: View {
         let end = view.visibleEnd(now)
         let start = end.addingTimeInterval(-view.span)
         // One point per pixel column or so (at least every half second), averaged.
-        let data = m.chartPoints(from: start, to: view.live ? nil : end, slot: view.span / 600)
-        let nearest: (Date) -> Sample? = { [m] in m.sample(near: $0) }
+        let data = m.store.points(from: start.timeIntervalSince1970, to: view.live ? nil : end.timeIntervalSince1970,
+                                  slot: SampleStore.slotWidth(forSpan: view.span))
+        let nearest: (Date) -> Sample? = { [store = m.store] in store.nearest(to: $0.timeIntervalSince1970) }
         let axis = TimeAxis(start: start, end: end, live: view.live, now: now)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -665,7 +666,7 @@ struct ChartTab: View {
                 Toggle("Power", isOn: $prefs.showPower)
                 Spacer()
                 Button("Clear…") { prefs.confirmClear = true }
-                    .disabled(m.history.isEmpty)
+                    .disabled(m.store.isEmpty)
                     .help("Remove all readings from the charts")
             }
             .confirmationDialog("Clear the chart history?", isPresented: $prefs.confirmClear) {
@@ -687,7 +688,7 @@ struct ChartTab: View {
             })
             .background(WindowReader { [weak view] in view?.window = $0 })
             .overlay {
-                if m.history.isEmpty {
+                if m.store.isEmpty {
                     ContentUnavailableView {
                         Label("No Readings Yet", systemImage: "chart.xyaxis.line")
                     } description: {
@@ -710,7 +711,7 @@ struct ChartTab: View {
             }
         }
         .onAppear {
-            view.first = { [weak m] in m?.firstSampleTime }
+            view.first = { [weak m] in m?.store.first?.t }
             if let s = ui.chartWindow.seconds { view.span = s } else { view.fit() }
             view.startMonitoring()
         }
@@ -758,8 +759,8 @@ struct TimeAxis {
         if live { return Self.label(-x) }
         let d = date(x)
         return step < 60
-            ? d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
-            : d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+            ? d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+            : d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
     }
 
     func anchor(_ x: Double) -> UnitPoint {
@@ -792,6 +793,8 @@ struct SeriesChart: View {
     @ObservedObject var hover: ChartHover
     let view: ChartViewport
 
+    private var quantity: Quantity { unit == "A" ? .amps : (unit == "W" ? .watts : .volts) }
+
     private var yDomain: ClosedRange<Double> {
         let values = data.map { $0[keyPath: value] }
         let lo = min(values.min() ?? 0, 0)
@@ -811,7 +814,7 @@ struct SeriesChart: View {
             HStack {
                 Text(title).font(.caption.weight(.semibold))
                 if !data.isEmpty, let last = nearest(axis.end) {
-                    Text(String(format: "%.3f %@", last[keyPath: raw], unit))
+                    Text(Fmt.value(last[keyPath: raw], quantity))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -907,17 +910,17 @@ struct SeriesChart: View {
 extension SeriesChart {
     /// The hover readout: this chart's value first, then the other values, mode and totals.
     func readout(_ s: Sample) -> some View {
-        let clock = s.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
+        let clock = s.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
         let mine = s[keyPath: raw]
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(clock)  (\(TimeAxis.label(Date().timeIntervalSince(s.t))))")
                 .font(.caption2).foregroundStyle(.secondary)
-            Text(String(format: unit == "A" ? "%.3f %@" : "%.2f %@", mine, unit))
+            Text(Fmt.value(mine, quantity))
                 .font(.callout.weight(.semibold).monospacedDigit())
                 .foregroundStyle(color)
-            Text(String(format: "%.2f V   %.3f A   %.2f W", s.v, s.i, s.p))
+            Text([Fmt.value(s.v, .volts), Fmt.value(s.i, .amps), Fmt.value(s.p, .watts)].joined(separator: "   "))
                 .font(.caption.monospacedDigit())
-            Text(String(format: "%@   %.4f Ah   %.4f Wh", s.mode.isEmpty ? "–" : s.mode, s.ah, s.wh))
+            Text([s.mode, Fmt.value(s.ah, .ampHours), Fmt.value(s.wh, .wattHours)].joined(separator: "   "))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
@@ -1151,7 +1154,7 @@ struct LogTab: View {
                             NSWorkspace.shared.open(PSUModel.logDirectory)
                         }
                         Button("Export Chart History…") { m.exportHistory() }
-                            .disabled(m.history.isEmpty || m.exporting)
+                            .disabled(m.store.isEmpty || m.exporting)
                         if m.exporting { ProgressView().controlSize(.small) }
                     }
                     Caption("One row per reading: time, setpoints, volts, amps, watts, mode, Ah and Wh. Saved in ~/Library/Application Support/KA3005P/logs.")
@@ -1166,6 +1169,7 @@ struct LogTab: View {
                     Text("""
                     GET  /status               readings, setpoints, output, totals
                     GET  /history?seconds=60   recent samples
+                    GET  /stats?seconds=60     min, max, mean, mAh, Wh
                     POST /set             {"volts": 5, "amps": 0.5}
                     POST /output          {"on": true}
                     POST /protection      {"ovp": true, "ocp": false}

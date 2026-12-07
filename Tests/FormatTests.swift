@@ -15,6 +15,14 @@ import Foundation
         equal(Fmt.field(-0.0001, maxDecimals: 2), "0")
         equal(Fmt.field(1234567.5, maxDecimals: 1), "1234567.5", "no grouping")
 
+        // Readings with units: the same decimals for the same quantity everywhere.
+        equal(Fmt.value(12, .volts), "12.00 V")
+        equal(Fmt.value(0.6954, .amps), "0.695 A")
+        equal(Fmt.value(8.3433, .watts), "8.34 W")
+        equal(Fmt.value(0.02791, .ampHours), "0.0279 Ah")
+        equal(Fmt.value(0.1071, .wattHours), "0.1071 Wh")
+        equal(Fmt.value(5, .volts, unit: false), "5.00")
+
         // Scale labels.
         equal(Fmt.axis(0), "0")
         equal(Fmt.axis(0.5), "0.5")

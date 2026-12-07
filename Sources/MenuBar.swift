@@ -98,7 +98,7 @@ struct MenuPanel: View {
             .font(.system(size: 24, weight: .medium, design: .monospaced))
             .foregroundStyle(Brand.ink)
 
-            let recent = m.chartPoints(from: Date().addingTimeInterval(-60), to: nil, slot: 0.5)
+            let recent = m.store.points(from: Date().timeIntervalSince1970 - 60, to: nil, slot: 0.5)
             VStack(spacing: 4) {
                 Sparkline(data: recent, value: \.v, color: Brand.accent)
                 Sparkline(data: recent, value: \.i, color: Brand.current)
@@ -107,9 +107,9 @@ struct MenuPanel: View {
             .help("Last minute: voltage (blue) and current (red)")
 
             HStack {
-                Text(String(format: "%.2f W", m.power))
+                Text(Fmt.value(m.power, .watts))
                 Spacer()
-                Text(String(format: "set %.2f V / %.3f A", m.vset, m.iset))
+                Text("set \(Fmt.value(m.vset, .volts)) / \(Fmt.value(m.iset, .amps))")
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)

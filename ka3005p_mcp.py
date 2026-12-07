@@ -23,7 +23,7 @@ from ka3005p import DEFAULT_PORT, KA3005P, AppClient, app_status  # noqa: E402
 # A plain SIGTERM would skip the finally blocks that switch the output off.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit("terminated"))
 
-SERVER_INFO = {"name": "ka3005p", "version": "1.3.0"}
+SERVER_INFO = {"name": "ka3005p", "version": "1.4.0"}
 INSTRUCTIONS = (
     "Controls a Korad KA3005P bench power supply (0-30 V, 0-5 A, one channel). "
     "Call get_status before changing anything. Set the current limit before raising the voltage, "
@@ -98,8 +98,8 @@ STEP_SCHEMA = {
 TOOLS += [
     {
         "name": "get_statistics",
-        "description": "Min/max/mean voltage, current and power, plus charge (mAh) and energy (Wh), over the last N "
-                       "seconds of readings." + APP_NOTE,
+        "description": "Min/max/mean/RMS voltage, current and power, plus charge (mAh) and energy (Wh), over the last "
+                       "N seconds, from every reading the app took in that time." + APP_NOTE,
         "inputSchema": {"type": "object", "properties": {"seconds": {"type": "number", "minimum": 1}},
                         "required": ["seconds"]},
     },
@@ -231,6 +231,21 @@ def energized(psu, status, body):
 
 
 def statistics(psu, seconds):
+    # KA3005P.app 2.11 and later work this out from every reading in the window.
+    try:
+        s = psu.call("GET", f"/stats?seconds={seconds}")
+    except RuntimeError as e:
+        if "Unknown endpoint" not in str(e):
+            raise
+    else:
+        def mmm(q):
+            return {k: round(q[k], 6) for k in ("min", "max", "mean", "rms")}
+        out = {"duration_s": round(s["duration_s"], 1), "samples": s["samples"], "volts": mmm(s["volts"]),
+               "amps": mmm(s["amps"]), "watts": mmm(s["watts"]), "mah": round(s["mah"], 3), "wh": round(s["wh"], 5)}
+        if s["gaps"]:
+            out["note"] = f"{s['gaps']} break(s) in the readings in this window; their time is left out of the averages"
+        return out
+    # An older app: from its thinned history.
     rows = psu.history(seconds)["samples"]
     if len(rows) < 2:
         raise RuntimeError("not enough readings in that window")

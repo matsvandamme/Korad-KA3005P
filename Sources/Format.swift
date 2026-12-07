@@ -4,7 +4,37 @@
 
 import Foundation
 
+/// The quantities the app shows, each always with the same number of decimals: the supply
+/// reports hundredths of a volt and thousandths of an amp.
+enum Quantity {
+    case volts, amps, watts, ampHours, wattHours
+
+    var unit: String {
+        switch self {
+        case .volts: return "V"
+        case .amps: return "A"
+        case .watts: return "W"
+        case .ampHours: return "Ah"
+        case .wattHours: return "Wh"
+        }
+    }
+
+    var decimals: Int {
+        switch self {
+        case .volts, .watts: return 2
+        case .amps: return 3
+        case .ampHours, .wattHours: return 4
+        }
+    }
+}
+
 enum Fmt {
+    /// A reading with its unit: "12.00 V", "0.695 A", "8.34 W", "0.0279 Ah".
+    static func value(_ x: Double, _ q: Quantity, unit: Bool = true) -> String {
+        let number = String(format: "%.*f", q.decimals, x)
+        return unit ? number + " " + q.unit : number
+    }
+
     /// A value for a text field: up to `maxDecimals` decimals, no trailing zeros ("0.5", "12").
     static func field(_ x: Double, maxDecimals: Int) -> String {
         var s = String(format: "%.*f", max(0, maxDecimals), x)

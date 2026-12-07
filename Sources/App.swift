@@ -104,7 +104,7 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging, canExport: !m.history.isEmpty && !m.exporting,
+                 logging: m.logging, canExport: !m.store.isEmpty && !m.exporting,
                  demo: m.demo, demoLoad: m.demoLoad)
     }
 }
