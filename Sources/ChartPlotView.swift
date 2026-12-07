@@ -263,7 +263,7 @@ final class PlotView: NSView, AXChart {
         switch quantity {
         case .volts: (head, of) = (Fmt.duration(s.duration), s.volts)
         case .amps: (head, of) = (Fmt.value(s.ampHours, .ampHours), s.amps)
-        case .watts: (head, of) = (Fmt.value(s.wattHours, .wattHours), s.watts)
+        case .watts: (head, of) = (Fmt.energy(wattHours: s.wattHours), s.watts)
         }
         return [head, "min \(Fmt.value(of.min, q, unit: false))   avg \(Fmt.value(of.mean, q, unit: false))   max \(Fmt.value(of.max, q))"]
     }
@@ -338,8 +338,11 @@ final class PlotView: NSView, AXChart {
             var free = -CGFloat.infinity
             for name in names.sorted(by: { $0.x < $1.x }) where !name.text.isEmpty {
                 var t = tag([name.text], border: colors.note.copy(alpha: 0.6) ?? colors.note)
-                guard name.x >= free, name.x + t.frame.width <= clip.width else { continue }
-                t.frame.origin = CGPoint(x: name.x, y: bottom - 6 - t.frame.height)
+                // To the right of its line; to the left where the plot ends first.
+                var at = name.x
+                if at + t.frame.width > clip.width { at = name.x - 6 - t.frame.width }
+                guard at >= free, at + t.frame.width <= clip.width else { continue }
+                t.frame.origin = CGPoint(x: at, y: bottom - 6 - t.frame.height)
                 free = t.frame.maxX + 4
                 tags.append(t)
             }

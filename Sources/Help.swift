@@ -138,10 +138,10 @@ enum Manual {
 
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L). While a log is being written, **Logging** shows in the toolbar; click it to stop. Files are saved in ~/Library/Application Support/KA3005P/logs (**File › Show Logs in Finder**).
 
-            To save the chart history, choose **File › Export Chart History…** (⇧⌘E). The export has the same columns as a log: time, elapsed seconds, the setpoints, volts, amps, watts, mode, and the Ah and Wh totals.
+            To save the chart history, choose **File › Export Chart History…** (⇧⌘E). The export has the same columns as a log: time, elapsed seconds, the setpoints, volts, amps, watts, mode, the energy in joules, and the Ah and Wh totals.
             """),
         ManualTopic(id: "measure", title: "Measuring on the charts", symbol: "ruler", body: """
-            **To measure a stretch of time**, hold Shift and drag across a chart. Or click **Measure** (the ruler) in the toolbar; a plain drag then selects, until you click it again. The stretch is shaded on every chart, and each chart shows the lowest, average and highest value in it. The voltage chart also shows how long it is, the current chart the charge (Ah) and the power chart the energy (Wh) delivered in it.
+            **To measure a stretch of time**, hold Shift and drag across a chart. Or click **Measure** (the ruler) in the toolbar; a plain drag then selects, until you click it again. The stretch is shaded on every chart, and each chart shows the lowest, average and highest value in it. The voltage chart also shows how long it is, the current chart the charge (Ah) and the power chart the energy (Wh and joules) delivered in it.
 
             The charts stop following the newest readings when you start to select, so what you measure doesn't move. Click **Go Live** to follow again; the selection stays where it is.
 
@@ -150,13 +150,19 @@ enum Manual {
             - **Let go of it:** press Esc, or choose **Timeline › Clear Selection**.
             - **Look closer:** **Zoom to Selection** makes it fill the charts; **Jump to Selection** (⌘J) brings it back into view.
 
-            The **Measure** tool in the panel on the right (⌥⌘1) shows the measurement in full: the times, the duration, and the lowest, average, highest and peak-to-peak voltage, current and power, with the charge and energy. Averages are weighted by time, and every figure comes from the exact readings, not from the smoothed lines. Where the stretch includes a break in the readings, the panel says so, and the time without readings isn't counted.
+            The **Measure** tool in the panel on the right (⌥⌘1) shows the measurement in full: the times, the duration, and the lowest, average, highest and peak-to-peak voltage, current and power, with the charge, and the energy in watt-hours and joules. Averages are weighted by time, and every figure comes from the exact readings, not from the smoothed lines. Where the stretch includes a break in the readings, the panel says so, and the time without readings isn't counted.
 
             **Ranges.** Click **Save as Range** to keep a selection. It gets a name you can change, is marked along the bottom of the charts, and stays in the list in the Measure tool. There, the buttons beside a range select it again and show it, copy its measurement, or delete it.
 
-            **Markers.** A marker names a moment. Option-click a chart to put one there, or click **Add Marker** (the flag) in the toolbar or press ⇧⌘M to mark the moment under the pointer; if the pointer isn't over a chart, that's the right edge of the charts, which is now while they follow the readings. The Measure tool lists the markers with the readings at each and the time since the one before. To delete a marker, right-click it on a chart or use the list.
+            **Markers.** A marker names a moment. To put one on a chart, click **Add Marker** (the flag) in the toolbar, then click the chart at the moment to mark; the flag stays lit until you do. Click the flag again, or press Esc, if you don't want one after all. Option-clicking a chart does the same in one step.
 
-            Markers and ranges are saved with the chart history and go when it does: after 24 hours, or with **File › Clear History…**. Adding and deleting them can be undone (⌘Z).
+            - **Mark now:** press ⇧⌘M, or click **Add Marker** in the Measure tool. That marks the right edge of the charts, which is now while they follow the readings (or the moment under the pointer, if it's over a chart).
+            - **Move:** drag a marker to another moment.
+            - **Delete:** right-click a marker on a chart, or use the list in the Measure tool.
+
+            The Measure tool lists the markers with the readings at each and the time since the one before.
+
+            Markers and ranges are saved with the chart history and go when it does: after 24 hours, or with **File › Clear History…**. Adding, moving and deleting them can be undone (⌘Z).
 
             **Jump to Time…** (⇧⌘J in the **Timeline** menu) puts a date and time you type in the middle of the charts.
 
@@ -205,7 +211,8 @@ enum Manual {
             - Shift-drag — Measure a stretch of a chart; Esc lets go of it
             - ⌘A — Measure everything in view (click a chart first)
             - ⌘J and ⇧⌘J — Jump to the selection, or to a time you type
-            - Option-click and ⇧⌘M — Add a marker
+            - Option-click — Add a marker at that moment
+            - ⇧⌘M — Add a marker now
             - ⌘C — Copy the measurement, or the charts as a picture (click a chart first)
             - ⇧⌘E — Export chart history
             - ⌥⌘L — Start or stop logging

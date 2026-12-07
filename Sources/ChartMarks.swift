@@ -12,6 +12,8 @@ final class MeasureState: ObservableObject {
     /// time. (Shift-drag always selects.) Not remembered: a drag that no longer scrolls the
     /// charts would be a puzzle the next day.
     @Published var dragSelects = false
+    /// The toolbar's flag was clicked: the next click on a chart puts a marker there.
+    @Published var placingMarker = false
     @Published fileprivate(set) var hasSelection = false
     /// The selection holds readings: there is a measurement to copy.
     @Published fileprivate(set) var measured = false
@@ -101,6 +103,25 @@ final class ChartMarks: ObservableObject {
     private func restore(_ marker: Marker) {
         notes.insert(marker)
         undo("Add Marker") { $0.removeMarker(marker.id) }
+        wrote()
+    }
+
+    /// Moves a marker as it is dragged. `markerMoved`, once the drag is over, makes the whole
+    /// move one step to undo.
+    func moveMarker(_ id: UUID, to time: Double) {
+        notes.move(marker: id, to: time)
+        wrote()
+    }
+
+    func markerMoved(_ id: UUID, from old: Double) {
+        guard let time = notes.markers.first(where: { $0.id == id })?.time, time != old else { return }
+        undo("Move Marker") { $0.putBack(id, at: old) }
+    }
+
+    private func putBack(_ id: UUID, at time: Double) {
+        guard let was = notes.markers.first(where: { $0.id == id })?.time else { return }
+        notes.move(marker: id, to: time)
+        undo("Move Marker") { $0.putBack(id, at: was) }
         wrote()
     }
 

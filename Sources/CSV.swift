@@ -17,12 +17,14 @@ enum HistoryCSV {
         return f
     }
 
-    static let header = "time,elapsed_s,set_v,set_a,volts,amps,watts,mode,amp_hours,watt_hours\n"
+    /// `joules` is `watt_hours` again in the other unit (× 3600), for whoever reads the file;
+    /// the app itself reads the watt-hours.
+    static let header = "time,elapsed_s,set_v,set_a,volts,amps,watts,mode,amp_hours,watt_hours,joules\n"
 
     /// `start`: the moment `elapsed_s` counts from, in seconds since 1970.
     static func row(_ s: Sample, since start: Double, time: ISO8601DateFormatter) -> String {
-        String(format: "%@,%.3f,%.2f,%.3f,%.2f,%.3f,%.3f,%@,%.6f,%.6f\n",
-               time.string(from: s.t), s.time - start, s.vset, s.iset, s.v, s.i, s.p, s.mode, s.ah, s.wh)
+        String(format: "%@,%.3f,%.2f,%.3f,%.2f,%.3f,%.3f,%@,%.6f,%.6f,%.3f\n",
+               time.string(from: s.t), s.time - start, s.vset, s.iset, s.v, s.i, s.p, s.mode, s.ah, s.wh, s.wh * 3600)
     }
 
     /// Writes the readings to a temporary file beside `url` and swaps it in, so a failed export

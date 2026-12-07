@@ -86,6 +86,8 @@ enum DebugInput {
             Shared.model.clearHistory()  // what the Clear… button does once confirmed
         case "measure":
             Shared.mainChart.marks.state.dragSelects = body["on"] as? Bool ?? true  // the toolbar's Measure tool
+        case "place":
+            Shared.mainChart.marks.state.placingMarker = body["on"] as? Bool ?? true  // the toolbar's flag
         case "picture":
             // What Copy Charts as Image would put on the Clipboard, written to a file instead
             // (a test mustn't replace what the person at the Mac has copied).
@@ -119,6 +121,7 @@ enum DebugInput {
             "markers": scene.marks.notes.markers.map { "\($0.name) @ \(String(format: "%.1f", Date().timeIntervalSince1970 - $0.time)) s ago" },
             "ranges": scene.marks.notes.ranges.map { "\($0.name): \(String(format: "%.1f", $0.end - $0.start)) s" },
             "measure_tool": scene.marks.state.dragSelects,
+            "placing": scene.marks.state.placingMarker,
         ]
         if let s = scene.marks.selection {
             let now = Date().timeIntervalSince1970

@@ -70,8 +70,9 @@ struct MeasurePanel: View {
                     IconButton("trash", "Delete \(range.name)") { marks.removeRange(range.id) }
                 }
                 if let s = marks.stats(of: range) {
-                    Text("\(MeasureText.clock(s.start))   \(Fmt.duration(s.duration))")
+                    Text("\(MeasureText.clock(s.start))   \(Fmt.duration(s.duration))   \(Fmt.energy(wattHours: s.wattHours))")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                     Text("avg  \(Fmt.value(s.volts.mean, .volts))   \(Fmt.value(s.amps.mean, .amps))   \(Fmt.value(s.watts.mean, .watts))")
                         .font(.caption.monospacedDigit())
                         .textSelection(.enabled)
@@ -90,10 +91,10 @@ struct MeasurePanel: View {
             Spacer()
             Button("Add Marker") { scene.addMarker() }
                 .disabled(scene.store.isEmpty)
-                .help("Mark this moment: the right edge of the charts, which is now while they follow the readings")
+                .help("Mark this moment: the right edge of the charts, which is now while they follow the readings. To mark another moment, click the flag in the toolbar, then a chart.")
         }
         if marks.notes.markers.isEmpty {
-            Caption("A marker names a moment. Option-click a chart to put one there; the time between markers is shown here.")
+            Caption("A marker names a moment. Click the flag in the toolbar, then a chart, to put one there. The time between markers is shown here.")
                 .fixedSize(horizontal: false, vertical: true)
         }
         let list = marks.notes.markers
@@ -145,11 +146,17 @@ private struct MeasurementView: View {
                 row("Current", "A", stats.amps, .amps, ChartQuantity.amps.color)
                 row("Power", "W", stats.watts, .watts, ChartQuantity.watts.color)
             }
-            HStack(spacing: 16) {
-                LabeledContent("Charge") { Text(Fmt.value(stats.ampHours, .ampHours)).monospacedDigit() }
-                LabeledContent("Energy") { Text(Fmt.value(stats.wattHours, .wattHours)).monospacedDigit() }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+                GridRow {
+                    Text("Charge")
+                    Text(Fmt.value(stats.ampHours, .ampHours))
+                }
+                GridRow {
+                    Text("Energy")
+                    Text(Fmt.energy(wattHours: stats.wattHours))
+                }
             }
-            .fixedSize()
+            .monospacedDigit()
             if let note = MeasureText.breaks(stats) {
                 Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }

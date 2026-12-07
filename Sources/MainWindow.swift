@@ -221,9 +221,10 @@ private struct MeasureButtons: View {
         Toggle(isOn: $state.dragSelects) { Label("Measure", systemImage: "ruler") }
             .help(state.dragSelects ? "Dragging on a chart selects a stretch to measure. Click to go back to dragging through time."
                                     : "Measure: drag on a chart to select a stretch, instead of moving through time (or hold Shift and drag)")
-        Button { scene.addMarker() } label: { Label("Add Marker", systemImage: "flag") }
+        Toggle(isOn: $state.placingMarker) { Label("Add Marker", systemImage: "flag") }
             .disabled(!menu.snapshot.hasReadings)
-            .help("Mark this moment on the charts (Option-click a chart to mark another)")
+            .help(state.placingMarker ? "Click a chart to put the marker there. Click here again, or press Esc, for no marker."
+                                      : "Add a marker: click here, then click a chart at the moment to mark")
     }
 }
 

@@ -328,6 +328,8 @@ struct TimelineMenu: View {
         Button("Add Marker") { scene.addMarker() }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(empty)
+        Toggle("Place Marker by Clicking", isOn: $state.placingMarker)
+            .disabled(empty)
     }
 }
 

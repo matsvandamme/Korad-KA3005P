@@ -36,6 +36,18 @@ import Foundation
         notes.removeMarker(b.id)
         equal(notes.addMarker(at: 50)?.name, "Marker 3")
 
+        // Moving a marker keeps its name and id, and the list in time order.
+        var moved = Notes()
+        let first = moved.addMarker(at: 10)!, second = moved.addMarker(at: 20)!
+        moved.move(marker: first.id, to: 30)
+        equal(moved.markers.map(\.id), [second.id, first.id], "moved past the other:")
+        equal(moved.markers.map(\.time), [20, 30])
+        equal(moved.markers.last?.name, "Marker 1", "it keeps its name:")
+        moved.move(marker: first.id, to: 10)
+        equal(moved.markers.map(\.id), [first.id, second.id], "and back:")
+        moved.move(marker: UUID(), to: 5)
+        equal(moved.markers.count, 2, "moving a marker that isn't there does nothing")
+
         // Ranges: in order of where they start; an empty stretch isn't one.
         let r2 = notes.addRange(500...600)!, r1 = notes.addRange(400...450)!
         equal(notes.ranges.map(\.name), ["Range 2", "Range 1"])
@@ -112,6 +124,7 @@ import Foundation
         check(lines.contains { $0.hasPrefix("Voltage (V)\t5.00\t") && $0.hasSuffix("\t10.00\t5.00") }, "voltage line in:\n\(report)")
         check(lines.contains("Current (A)\t1.000\t1.000\t1.000\t0.000"), "current line in:\n\(report)")
         check(lines.contains("Charge\t0.0056 Ah"), "charge line in:\n\(report)")
+        check(lines.contains { $0.hasPrefix("Energy\t0.04") && $0.hasSuffix(" J") && $0.split(separator: "\t").count == 3 }, "energy line, in Wh and J, in:\n\(report)")
         check(lines.contains("Readings\t41"), "count line in:\n\(report)")
         check(report.hasSuffix("\n"), "ends with a newline")
         check(!report.contains("break"), "no breaks to mention")

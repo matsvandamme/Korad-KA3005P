@@ -162,7 +162,7 @@ final class APIServer {
             func quantity(_ q: QuantityStats) -> [String: Any] { ["min": q.min, "max": q.max, "mean": q.mean, "rms": q.rms] }
             reply(200, ["from": s.start, "to": s.end, "duration_s": s.duration, "samples": s.count, "gaps": s.gaps,
                         "volts": quantity(s.volts), "amps": quantity(s.amps), "watts": quantity(s.watts),
-                        "mah": s.ampHours * 1000, "wh": s.wattHours])
+                        "mah": s.ampHours * 1000, "wh": s.wattHours, "joules": s.wattHours * 3600])
         case ("POST", "/set"):
             let volts = json["volts"] as? Double, amps = json["amps"] as? Double
             if volts == nil && amps == nil { return bad("Give volts and/or amps") }

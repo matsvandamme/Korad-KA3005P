@@ -178,6 +178,8 @@ final class ChartScene: ObservableObject {
     private var dragStart: Double?
     /// The end of the selection that stays put while the other is dragged.
     private var selectAnchor: Double?
+    /// The marker being dragged, and where it was.
+    private var moving: (id: UUID, from: Double)?
     /// The plots, for a picture of the charts (see ChartCopy).
     let plotViews = NSHashTable<PlotView>.weakObjects()
     /// Says that something was done ("Measurement copied"), where the window shows such things.
@@ -370,7 +372,7 @@ final class ChartScene: ObservableObject {
     }
 
     func hoverMoved(to p: CGPoint) {
-        guard dragStart == nil, selectAnchor == nil, p.x >= 0, p.x <= plotWidth, let chart = chart(atY: p.y) else { return hoverEnded() }
+        guard dragStart == nil, selectAnchor == nil, moving == nil, p.x >= 0, p.x <= plotWidth, let chart = chart(atY: p.y) else { return hoverEnded() }
         let t = time(atX: p.x)
         if hover.chart != chart { hover.chart = chart }
         if hover.time != t { hover.time = t }
@@ -486,6 +488,23 @@ final class ChartScene: ObservableObject {
     func addMarker(at time: Double? = nil) -> Marker? {
         guard !store.isEmpty else { return nil }  // nothing to mark
         return marks.addMarker(at: min(time ?? hover.time ?? visibleEnd, now))
+    }
+
+    /// A drag began on a marker: it follows the pointer to another moment.
+    func moveBegan(_ marker: Marker) {
+        hold()
+        moving = (marker.id, marker.time)
+        hoverEnded()
+    }
+
+    func moveMoved(toX x: CGFloat) {
+        guard let moving else { return }
+        marks.moveMarker(moving.id, to: time(atX: x))
+    }
+
+    func moveEnded() {
+        if let moving { marks.markerMoved(moving.id, from: moving.from) }
+        moving = nil
     }
 
     /// The marker within reach of the pointer at `x`.

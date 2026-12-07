@@ -52,6 +52,21 @@ enum Fmt {
         return field(x, maxDecimals: min(max(digits - 1 - magnitude, 0), 6))
     }
 
+    /// Energy in joules, from watt-hours (1 Wh is 3600 J): "121.0 J", "12.35 kJ", "13.00 MJ".
+    /// Unlike the other quantities this one changes its unit as it grows: a second at a few
+    /// milliamps and a day at full power are seven orders of magnitude apart.
+    static func joules(wattHours: Double) -> String {
+        let j = wattHours * 3600
+        if abs(j) < 9999.95 { return String(format: "%.1f J", j) }
+        if abs(j) < 9_999_995 { return String(format: "%.2f kJ", j / 1000) }
+        return String(format: "%.2f MJ", j / 1_000_000)
+    }
+
+    /// Energy both ways: "0.0336 Wh · 121.0 J".
+    static func energy(wattHours: Double) -> String {
+        value(wattHours, .wattHours) + " · " + joules(wattHours: wattHours)
+    }
+
     /// A measured length of time: "0.6 s", "12.4 s", "2 min 5 s", "1 h 12 min".
     static func duration(_ seconds: Double) -> String {
         let s = max(seconds, 0)

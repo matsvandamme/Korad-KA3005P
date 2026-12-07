@@ -58,6 +58,13 @@ import Foundation
         for x in [0.0, 0.05, 0.1, 0.5, 1.8, 3.3, 5, 12, 24, 30, 0.001, 4.999] {
             equal(Fmt.parse(Fmt.field(x, maxDecimals: 3)), x, "round trip of \(x)")
         }
+        // Joules, from watt-hours.
+        for (wh, want) in [(0.0, "0.0 J"), (0.0001, "0.4 J"), (0.0336, "121.0 J"), (1.0, "3600.0 J"), (2.7777, "9999.7 J"), (2.7778, "10.00 kJ"),
+                           (10.0, "36.00 kJ"), (2777.0, "9997.20 kJ"), (2778.0, "10.00 MJ"), (3600.0, "12.96 MJ")] {
+            equal(Fmt.joules(wattHours: wh), want, "joules for \(wh) Wh:")
+        }
+        equal(Fmt.energy(wattHours: 0.0336), "0.0336 Wh · 121.0 J")
+
         finish("FormatTests")
     }
 }

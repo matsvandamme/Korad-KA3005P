@@ -241,7 +241,8 @@ def statistics(psu, seconds):
         def mmm(q):
             return {k: round(q[k], 6) for k in ("min", "max", "mean", "rms")}
         out = {"duration_s": round(s["duration_s"], 1), "samples": s["samples"], "volts": mmm(s["volts"]),
-               "amps": mmm(s["amps"]), "watts": mmm(s["watts"]), "mah": round(s["mah"], 3), "wh": round(s["wh"], 5)}
+               "amps": mmm(s["amps"]), "watts": mmm(s["watts"]), "mah": round(s["mah"], 3), "wh": round(s["wh"], 5),
+               "joules": round(s["wh"] * 3600, 2)}
         if s["gaps"]:
             out["note"] = f"{s['gaps']} break(s) in the readings in this window; their time is left out of the averages"
         return out
@@ -260,7 +261,7 @@ def statistics(psu, seconds):
         return {"min": min(x), "max": max(x), "mean": round(sum(x) / len(x), 6)}
 
     return {"duration_s": round(t[-1] - t[0], 1), "samples": len(rows), "volts": mmm(v), "amps": mmm(i),
-            "watts": mmm(p), "mah": round(ah * 1000, 3), "wh": round(wh, 5),
+            "watts": mmm(p), "mah": round(ah * 1000, 3), "wh": round(wh, 5), "joules": round(wh * 3600, 2),
             "note": "the app keeps up to ~500 points per window, keeping each bucket's highest current"}
 
 

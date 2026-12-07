@@ -101,15 +101,15 @@ The controls are on the left, the charts in the middle, and one tool at a time i
 
 ### Measuring
 
-- **A stretch of time:** hold Shift and drag across a chart, or click **Measure** (the ruler) in the toolbar and drag. Each chart shows the lowest, average and highest value in the stretch; the voltage chart adds how long it is, the current chart the charge (Ah) and the power chart the energy (Wh). The Measure tool has the full table, with peak-to-peak. Drag an edge to adjust, press Esc to let go. The figures come from the exact readings, with averages weighted by time; a break in the readings is said and not counted.
+- **A stretch of time:** hold Shift and drag across a chart, or click **Measure** (the ruler) in the toolbar and drag. Each chart shows the lowest, average and highest value in the stretch; the voltage chart adds how long it is, the current chart the charge (Ah) and the power chart the energy (Wh and joules). The Measure tool has the full table, with peak-to-peak. Drag an edge to adjust, press Esc to let go. The figures come from the exact readings, with averages weighted by time; a break in the readings is said and not counted.
 - **Ranges:** **Save as Range** keeps a selection under a name, marked along the bottom of the charts.
-- **Markers:** Option-click a chart, or **Add Marker** (the flag, ⇧⌘M), to name a moment. The Measure tool lists the readings at each marker and the time between them.
+- **Markers:** click **Add Marker** (the flag) in the toolbar, then click a chart, to name that moment; or Option-click a chart. ⇧⌘M marks now. Drag a marker to move it. The Measure tool lists the readings at each marker and the time between them.
 - **Getting around:** **Zoom to Selection**, **Jump to Selection** (⌘J) and **Jump to Time…** (⇧⌘J) are in the **Timeline** menu, with everything else the pointer can do on a chart.
 - **Copying:** **Edit › Copy Measurement** copies the values as a table that pastes into a spreadsheet; **Copy Charts as Image** copies a picture of the charts with the date and times they span.
 
 Markers and ranges are saved with the chart history, and go with it after 24 hours or when you clear it.
 
-**Logging and export** are in the **File** menu: CSV logging to `~/Library/Application Support/KA3005P/logs` (the toolbar shows **Logging** while it runs), **Export Chart History…** and **Clear History…**.
+**Logging and export** are in the **File** menu: CSV logging to `~/Library/Application Support/KA3005P/logs` (the toolbar shows **Logging** while it runs), **Export Chart History…** and **Clear History…**. A log and an export have the same columns: `time`, `elapsed_s`, `set_v`, `set_a`, `volts`, `amps`, `watts`, `mode`, `amp_hours`, `watt_hours` and `joules` (the watt-hours again, in the other unit; it is the last column, so the earlier ones are where they always were).
 
 ### Battery charger
 
@@ -141,7 +141,7 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 | ⌘+ / ⌘− | Zoom the charts in / out |
 | Shift-drag / Esc | Measure a stretch of a chart / let go of it |
 | ⌘J / ⇧⌘J | Jump to the selection / to a time |
-| Option-click / ⇧⌘M | Add a marker |
+| Option-click / ⇧⌘M | Add a marker at that moment / now |
 | ⌘C | With the charts in focus: copy the measurement, or the charts as a picture |
 | ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
 | ⌘, / ⌘? | Settings / KA3005P Help |
@@ -234,9 +234,9 @@ curl -X POST -H 'Content-Type: application/json' -d '{"volts": 5, "amps": 0.5}' 
 
 | Endpoint | Body |
 |---|---|
-| `GET /status` | (`"demo": true` while the simulated supply of demo mode is in use) |
+| `GET /status` | (`"demo": true` while the simulated supply of demo mode is in use; the energy total is given as `watt_hours` and as `joules`) |
 | `GET /history?seconds=60` | (up to about 500 samples, keeping short current peaks) |
-| `GET /stats?seconds=60` | min, max, mean and RMS of volts, amps and watts, plus mAh and Wh, from every reading |
+| `GET /stats?seconds=60` | min, max, mean and RMS of volts, amps and watts, plus mAh, Wh and joules, from every reading |
 | `POST /set` | `{"volts": 5, "amps": 0.5}` (either or both) |
 | `POST /output` | `{"on": true}` (soft start applies when switching on, off is immediate; `"soft": true/false` overrides) |
 | `POST /protection` | `{"ovp": true, "ocp": false}` (either or both) |

@@ -72,6 +72,13 @@ struct Notes: Codable, Equatable {
         return ranges.remove(at: k)
     }
 
+    /// Moves a marker to another moment, keeping the list in time order.
+    mutating func move(marker id: UUID, to time: Double) {
+        guard var marker = removeMarker(id) else { return }
+        marker.time = time
+        insert(marker)
+    }
+
     mutating func rename(marker id: UUID, to name: String) {
         if let k = markers.firstIndex(where: { $0.id == id }) { markers[k].name = name }
     }
@@ -157,7 +164,7 @@ enum MeasureText {
             row("Current (A)", s.amps, .amps),
             row("Power (W)", s.watts, .watts),
             "Charge\t" + Fmt.value(s.ampHours, .ampHours),
-            "Energy\t" + Fmt.value(s.wattHours, .wattHours),
+            "Energy\t" + Fmt.value(s.wattHours, .wattHours) + "\t" + Fmt.joules(wattHours: s.wattHours),
             "Readings\t\(s.count)",
         ]
         if let note = breaks(s) { lines.append(note) }

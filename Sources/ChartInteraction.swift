@@ -19,6 +19,9 @@ final class ChartEventView: NSView, NSMenuItemValidation {
     private enum Intent {
         case pan, select
         case adjust(ChartScene.Edge)
+        case move(Marker)
+        /// The toolbar's flag is on: the click puts a marker where the button is let go.
+        case place
     }
     private var intent = Intent.pan
     private var downX: CGFloat?
@@ -84,11 +87,14 @@ final class ChartEventView: NSView, NSMenuItemValidation {
         setCursor(at: p, event.modifierFlags)
     }
 
-    /// What a drag from `p` would do, with these keys held: stretch the selection by an edge,
-    /// select a stretch (the Measure tool, or Shift), or move through time.
+    /// What a press at `p` would do, with these keys held: place a marker (the toolbar's flag
+    /// is on), stretch the selection by an edge, move a marker, select a stretch (the Measure
+    /// tool, or Shift), or move through time.
     private func intent(at p: CGPoint, _ flags: NSEvent.ModifierFlags) -> Intent {
         guard scene.chart(atY: p.y) != nil, p.x >= 0, p.x <= scene.plotWidth else { return .pan }
+        if scene.marks.state.placingMarker { return .place }
         if let edge = scene.edge(atX: p.x) { return .adjust(edge) }
+        if let marker = scene.marker(atX: p.x) { return .move(marker) }
         return flags.contains(.shift) || scene.marks.state.dragSelects ? .select : .pan
     }
 
@@ -96,8 +102,8 @@ final class ChartEventView: NSView, NSMenuItemValidation {
     private func setCursor(at p: CGPoint, _ flags: NSEvent.ModifierFlags) {
         guard bounds.contains(p) else { return }
         switch intent(at: p, flags) {
-        case .adjust: NSCursor.resizeLeftRight.set()
-        case .select: NSCursor.crosshair.set()
+        case .adjust, .move: NSCursor.resizeLeftRight.set()
+        case .select, .place: NSCursor.crosshair.set()
         case .pan: NSCursor.arrow.set()
         }
     }
@@ -126,16 +132,32 @@ final class ChartEventView: NSView, NSMenuItemValidation {
             case .pan: scene.dragBegan()
             case .select: scene.selectBegan(atX: downX)
             case .adjust(let edge): scene.adjustBegan(edge)
+            case .move(let marker): scene.moveBegan(marker)
+            case .place: break  // the marker goes where the button is let go
             }
         }
         guard dragging else { return }
-        if case .pan = intent { scene.dragMoved(by: x - downX) } else { scene.selectMoved(toX: x) }
+        switch intent {
+        case .pan: scene.dragMoved(by: x - downX)
+        case .select, .adjust: scene.selectMoved(toX: x)
+        case .move: scene.moveMoved(toX: x)
+        case .place: scene.hoverMoved(to: point(event))  // the crosshair shows where it will go
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
         let p = point(event)
-        if dragging {
-            if case .pan = intent { scene.dragEnded() } else { scene.selectEnded() }
+        if case .place = intent, downX != nil {
+            if scene.chart(atY: p.y) != nil, scene.addMarker(at: scene.time(atX: p.x)) != nil {
+                scene.marks.state.placingMarker = false  // one marker per click on the flag
+            }
+        } else if dragging {
+            switch intent {
+            case .pan: scene.dragEnded()
+            case .select, .adjust: scene.selectEnded()
+            case .move: scene.moveEnded()
+            case .place: break
+            }
         } else if downX != nil, scene.chart(atY: p.y) != nil {
             // A click that didn't become a drag.
             if event.modifierFlags.contains(.option) {
@@ -146,6 +168,7 @@ final class ChartEventView: NSView, NSMenuItemValidation {
         }
         downX = nil
         dragging = false
+        intent = .pan
         scene.hoverMoved(to: p)
         setCursor(at: p, event.modifierFlags)
     }
@@ -185,6 +208,8 @@ final class ChartEventView: NSView, NSMenuItemValidation {
         case 123: scene.pan(by: -scene.view.span / 4)  // ←
         case 124: scene.pan(by: scene.view.span / 4)   // →
         case 119: scene.goLive()                       // End
+        case 53 where scene.marks.state.placingMarker: // Esc: no marker after all
+            scene.marks.state.placingMarker = false
         case 53 where scene.marks.selection != nil:    // Esc lets go of the selection
             scene.marks.select(nil)
         default: super.keyDown(with: event)

@@ -33,9 +33,10 @@ import Foundation
         let time = HistoryCSV.timeFormatter()
         let one = Sample(t: Date(timeIntervalSince1970: 1_796_600_000.5), v: 12.35, i: 0.695, vset: 12.35, iset: 1, on: true, cc: false, ah: 0.001234, wh: 0.015)
         let row = HistoryCSV.row(one, since: 1_796_599_990.5, time: time)
-        check(row.hasSuffix(",10.000,12.35,1.000,12.35,0.695,8.583,CV,0.001234,0.015000\n"), "row: \(row)")
+        check(row.hasSuffix(",10.000,12.35,1.000,12.35,0.695,8.583,CV,0.001234,0.015000,54.000\n"), "row: \(row)")
         check(row.hasPrefix(time.string(from: one.t) + ","), "row starts with the timestamp")
-        equal(HistoryCSV.header.split(separator: ",").count, 10, "columns")
+        equal(HistoryCSV.header.split(separator: ",").count, 11, "columns")
+        check(HistoryCSV.header.hasSuffix(",amp_hours,watt_hours,joules\n"), "joules is the last column, after those that were there before")
 
         // Written and read back: the same readings, across the writer's chunk boundary.
         for n in [1, 2, 4095, 4096, 4097, 10_000] {

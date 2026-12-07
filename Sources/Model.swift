@@ -1076,6 +1076,7 @@ final class PSUModel: ObservableObject {
             "ocp": ocp,
             "amp_hours": ah,
             "watt_hours": wh,
+            "joules": wh * 3600,
             "limits": ["max_volts": limits.maxVolts, "max_amps": limits.maxAmps],
             "sequence": ["running": seqRunning, "step": seqIndex.map { ($0 + 1) as Any } ?? NSNull(), "steps": steps.count],
             "last_trip": lastTrip ?? NSNull(),
