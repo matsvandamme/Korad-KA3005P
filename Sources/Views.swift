@@ -656,24 +656,33 @@ struct TimeAxis {
             .first { span / $0 <= 6 } ?? 86_400
     }
 
-    var marks: [Date] {
+    /// The value plotted along x. Live, it's seconds before the end (0, −10, −20 …) so the marks
+    /// keep the same values from one frame to the next; looking back, it's clock time, which
+    /// stays put too. Charts keys each axis label by its value, and labels at Dates that moved
+    /// every frame piled up in SwiftUI's graph until the app crashed after about an hour.
+    func x(_ d: Date) -> Double { live ? d.timeIntervalSince(end) : d.timeIntervalSince1970 }
+    func date(_ x: Double) -> Date { live ? end.addingTimeInterval(x) : Date(timeIntervalSince1970: x) }
+    var domain: ClosedRange<Double> { x(start)...x(end) }
+
+    var marks: [Double] {
         if live {
-            return stride(from: 0, through: end.timeIntervalSince(start) + 0.001, by: step).map { end.addingTimeInterval(-$0) }
+            return stride(from: 0, through: end.timeIntervalSince(start) + 0.001, by: step).map { -$0 }
         }
         let t0 = (start.timeIntervalSince1970 / step).rounded(.up) * step
-        return stride(from: t0, through: end.timeIntervalSince1970, by: step).map { Date(timeIntervalSince1970: $0) }
+        return Array(stride(from: t0, through: end.timeIntervalSince1970, by: step))
     }
 
-    func label(_ d: Date) -> String {
-        if live { return Self.label(end.timeIntervalSince(d)) }
+    func label(_ x: Double) -> String {
+        if live { return Self.label(-x) }
+        let d = date(x)
         return step < 60
             ? d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
             : d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
     }
 
-    func anchor(_ d: Date) -> UnitPoint {
+    func anchor(_ x: Double) -> UnitPoint {
         guard live else { return .top }
-        let ago = end.timeIntervalSince(d)
+        let ago = -x
         return ago < 0.5 ? .topTrailing : (ago > end.timeIntervalSince(start) - 0.5 ? .topLeading : .top)
     }
 
@@ -731,20 +740,20 @@ struct SeriesChart: View {
             let h = hovered
             Chart {
                 ForEach(data, id: \.t) { s in
-                    LineMark(x: .value("Time", s.t), y: .value(unit, s[keyPath: value]))
+                    LineMark(x: .value("Time", axis.x(s.t)), y: .value(unit, s[keyPath: value]))
                         .foregroundStyle(color)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
                 }
                 // Linked crosshair: the same moment on every chart, the readout on the hovered one.
                 if let h {
-                    RuleMark(x: .value("Time", h.t))
+                    RuleMark(x: .value("Time", axis.x(h.t)))
                         .foregroundStyle(Color.secondary)
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .annotation(position: .top, spacing: 4,
                                     overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             if hover.chart == title { readout(h) }
                         }
-                    PointMark(x: .value("Time", h.t), y: .value(unit, h[keyPath: value]))
+                    PointMark(x: .value("Time", axis.x(h.t)), y: .value(unit, h[keyPath: value]))
                         .foregroundStyle(color)
                         .symbolSize(30)
                 }
@@ -767,7 +776,7 @@ struct SeriesChart: View {
                             switch phase {
                             case .active(let location):
                                 let origin = proxy.plotFrame.map { geo[$0].origin } ?? .zero
-                                hover.time = proxy.value(atX: location.x - origin.x, as: Date.self)
+                                hover.time = proxy.value(atX: location.x - origin.x, as: Double.self).map(axis.date)
                                 hover.chart = title
                             case .ended:
                                 if hover.chart == title {
@@ -797,15 +806,15 @@ struct SeriesChart: View {
                     }
                 }
             }
-            .chartXScale(domain: axis.start...axis.end)
+            .chartXScale(domain: axis.domain)
             .chartXAxis {
                 AxisMarks(values: axis.marks) { mark in
                     AxisGridLine()
                     AxisTick()
                     // Centred on the mark; "now" at the right edge is right-aligned so it fits, and
                     // the leftmost mark left-aligned.
-                    let d = mark.as(Date.self) ?? axis.end
-                    AxisValueLabel(anchor: axis.anchor(d)) { Text(axis.label(d)) }
+                    let x = mark.as(Double.self) ?? 0
+                    AxisValueLabel(anchor: axis.anchor(x)) { Text(axis.label(x)) }
                 }
             }
             .frame(minHeight: 110)
