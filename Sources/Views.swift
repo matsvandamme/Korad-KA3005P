@@ -113,13 +113,13 @@ struct ControlPanel: View {
             VStack(spacing: 8) {
                 Meter(value: String(format: "%05.2f", m.vout), unit: "V", lit: m.outputOn && m.cv, color: Brand.accent)
                 Meter(value: String(format: "%5.3f", m.iout), unit: "A", lit: m.outputOn && !m.cv, color: Brand.current)
+                // Power is never the controlling quantity, so its readout is never outlined.
+                Meter(value: String(format: "%06.2f", m.power), unit: "W", lit: false, color: Brand.power)
                 HStack {
-                    Text(String(format: "%.2f W", m.power)).monospacedDigit()
                     Spacer()
                     ModeBadge(m: m)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .frame(minHeight: 18)
             }
             .opacity(m.connected ? 1 : 0.4)
             .tourSpot(.meters)
@@ -257,8 +257,8 @@ struct Meter: View {
         // Increase Contrast: a clearly visible card edge.
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(contrast == .increased ? 0.6 : 0.08), lineWidth: 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(unit == "V" ? "Measured voltage" : "Measured current")
-        .accessibilityValue("\(value) \(unit == "V" ? "volts" : "amps")\(lit ? ", in control" : "")")
+        .accessibilityLabel(["V": "Measured voltage", "A": "Measured current"][unit] ?? "Measured power")
+        .accessibilityValue("\(value) \(["V": "volts", "A": "amps"][unit] ?? "watts")\(lit ? ", in control" : "")")
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(lit ? color : .clear, lineWidth: 2))
     }
 }
