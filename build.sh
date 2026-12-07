@@ -9,8 +9,8 @@
 set -e
 cd "$(dirname "$0")"
 
-VERSION=2.9.2
-BUILD_NUMBER=14
+VERSION=2.9.3
+BUILD_NUMBER=15
 
 INSTALL=1
 FORCE=0
