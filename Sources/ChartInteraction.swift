@@ -36,6 +36,20 @@ final class ChartEventView: NSView {
 
     private func point(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
 
+    // When the window opens, the keyboard goes to the charts (← → End), not to the first text
+    // field the system finds, which would be one in the tool panel.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        window.initialFirstResponder = self
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, window.firstResponder is NSText || window.firstResponder === window else { return }
+            self.focusedByClick = true  // no focus ring for this, as for a click
+            window.makeFirstResponder(self)
+            self.focusedByClick = false
+        }
+    }
+
     // MARK: Pointer
 
     override func updateTrackingAreas() {
@@ -142,6 +156,7 @@ final class ChartEventView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
+        menu.autoenablesItems = false
         if let chart = scene.chart(atY: point(event).y) {
             let title = NSMenuItem(title: "\(chart.title) Scale", action: nil, keyEquivalent: "")
             title.isEnabled = false
@@ -154,6 +169,11 @@ final class ChartEventView: NSView {
         }
         if !scene.view.live { menu.addItem(ActionItem("Go Live") { [scene] in scene.goLive() }) }
         menu.addItem(ActionItem("Zoom to Fit") { [scene] in scene.fit() })
+        menu.addItem(.separator())
+        menu.addItem(ActionItem("Show Power Chart", checked: scene.prefs.showPower) { [scene] in scene.prefs.showPower.toggle() })
+        let clear = ActionItem("Clear History…") { [scene] in scene.prefs.confirmClear = true }
+        clear.isEnabled = !scene.store.isEmpty
+        menu.addItem(clear)
         return menu
     }
 

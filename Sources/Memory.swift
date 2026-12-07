@@ -92,7 +92,7 @@ extension PSUModel {
                 self.message = msg
                 done?(msg)
             } else {
-                self.message = String(format: "Saved %.2f V / %.3f A to M%d", volts, amps, slot)
+                self.note(String(format: "Saved %.2f V / %.3f A to M%d", volts, amps, slot))
                 done?(nil)
             }
         })

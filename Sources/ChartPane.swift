@@ -1,36 +1,23 @@
-// The Chart tab: the range controls, the three charts and what floats over them.
+// The chart pane, always in view: the three charts, what floats over them and the status
+// line under them. Its controls are in the toolbar, the View and File menus and the charts'
+// context menu.
 
 import SwiftUI
 
-enum ChartPane {
+extension ChartPane {
     /// The coordinate space of the chart stack, in which the plots report where they are.
     static let space = "charts"
 }
 
-struct ChartTab: View {
+struct ChartPane: View {
     @ObservedObject var m: PSUModel
-    @ObservedObject var ui: UIState  // holds the chosen range, which the tour watches
-    /// Not observed here: the canvases follow its frames, the controls its view state.
+    /// Not observed here: the plots follow its frames, the toolbar its view state.
     let scene: ChartScene
     @ObservedObject var prefs: ChartPrefs
 
     var body: some View {
-        let _ = Redraws.count("ChartTab")
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                RangePicker(scene: scene, view: scene.view, ui: ui)
-                Toggle("Power", isOn: $prefs.showPower)
-                Spacer()
-                Button("Clear…") { prefs.confirmClear = true }
-                    .disabled(!m.hasReadings)
-                    .help("Remove all readings from the charts")
-            }
-            .confirmationDialog("Clear the chart history?", isPresented: $prefs.confirmClear) {
-                Button("Clear History", role: .destructive) { m.clearHistory() }
-            } message: {
-                Text(m.demo ? "The simulated readings are removed from the charts."
-                            : "All readings are removed from the charts and from the history saved on this Mac. This can't be undone. Log files aren't affected.")
-            }
+        let _ = Redraws.count("ChartPane")
+        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ChartQuantity.allCases.filter { $0 != .watts || prefs.showPower }) { q in
                     VStack(alignment: .leading, spacing: 2) {
@@ -40,7 +27,7 @@ struct ChartTab: View {
                 }
             }
             .coordinateSpace(name: ChartPane.space)
-            // Over the plots, under the buttons that float on them.
+            // Over the plots, under anything that floats on them.
             .overlay(ChartInteraction(scene: scene).accessibilityHidden(true))
             .overlay {
                 if !m.hasReadings {
@@ -56,12 +43,20 @@ struct ChartTab: View {
                     }
                 }
             }
-            .overlay(alignment: .topTrailing) { GoLiveButton(scene: scene, view: scene.view) }
+            .padding(12)
+            .tourSpot(.charts)
+            StatusLine(m: m)
         }
         .onAppear {
             // The charts open following live data at the last preset. (Fit is a one-off look at
             // everything, not a setting to come back to.)
-            scene.setSpan(ui.chartWindow.seconds ?? 300)
+            scene.setSpan(Shared.ui.chartWindow.seconds ?? 300)
+        }
+        .confirmationDialog("Clear the chart history?", isPresented: $prefs.confirmClear) {
+            Button("Clear History", role: .destructive) { m.clearHistory() }
+        } message: {
+            Text(m.demo ? "The simulated readings are removed from the charts."
+                        : "All readings are removed from the charts and from the history saved on this Mac. This can't be undone. Log files aren't affected.")
         }
         .sheet(item: $prefs.editingScale) { q in
             ScaleSheet(quantity: q, prefs: prefs, shown: scene.frame.axes[q.rawValue])
@@ -71,7 +66,7 @@ struct ChartTab: View {
 
 /// The range presets. A preset sets the zoom; Fit shows everything so far. None is selected
 /// after a pinch or ⌘-scroll to another width.
-private struct RangePicker: View {
+struct RangePicker: View {
     let scene: ChartScene
     @ObservedObject var view: ChartViewState
     @ObservedObject var ui: UIState
@@ -84,26 +79,12 @@ private struct RangePicker: View {
                 ui.chartWindow = w
                 if let s = w.seconds { scene.setSpan(s) } else { scene.fit() }
             })) {
-            ForEach(ChartWindow.allCases) { Text($0.label).tag(Optional($0)) }
+            // Fit has its own button beside these: it's a one-off look, not a width to stay at.
+            ForEach(ChartWindow.allCases.filter { $0 != .all }) { Text($0.label).tag(Optional($0)) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .frame(width: 340)
-    }
-}
-
-/// Floats over the charts while they aren't following live data.
-private struct GoLiveButton: View {
-    let scene: ChartScene
-    @ObservedObject var view: ChartViewState
-
-    var body: some View {
-        if !view.live {
-            Button { scene.goLive() } label: { Label("Go Live", systemImage: "forward.end.fill") }
-                .buttonStyle(.borderedProminent)
-                .help("Follow the newest readings again (End, or double-click a chart)")
-                .padding(.trailing, ChartScene.labelColumn + 4)
-        }
+        .help("How much time the charts span")
     }
 }
 

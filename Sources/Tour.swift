@@ -4,14 +4,9 @@
 
 import SwiftUI
 
-/// The main window's tabs, so the tour can switch to the one it's showing.
-enum MainTab: String, Hashable {
-    case chart, sequence, charger, memories, safety, log
-}
-
 /// Parts of the window the tour can highlight.
 enum TourSpot: Hashable {
-    case connection, meters, setpoints, quick, protection, soft, output, tabs
+    case meters, setpoints, quick, protection, soft, output, charts, toolPanel
 }
 
 struct TourAnchors: PreferenceKey {
@@ -44,7 +39,8 @@ struct TourSnapshot {
 
 struct TourStep {
     var spots: [TourSpot] = []
-    var tab: MainTab?
+    /// The tool to show in the panel on the right for this step.
+    var tool: Tool?
     let title: String
     let text: String
     var tryIt: String?
@@ -60,9 +56,9 @@ enum Tour {
     static let steps: [TourStep] = [
         TourStep(title: "Welcome to KA3005P",
                  text: "This tour shows the main controls in about a minute. Each step highlights one part of the window, which you can try out. You can skip the tour and take it again later from Help › Take the Tour."),
-        TourStep(spots: [.connection], title: "Connection",
-                 text: "The app connects to the supply by itself whenever it's plugged in over USB, and reconnects if the link drops. When it's connected, the supply's name is shown with a green dot.",
-                 tryIt: "Check that the dot is green. If it isn't, check the USB cable and that the supply is switched on.",
+        TourStep(title: "Connection",
+                 text: "The app connects to the supply by itself whenever it's plugged in over USB, and reconnects if the link drops. When it's connected, the supply's name is shown in the toolbar with a green dot. No supply at hand? Try Demo Mode there.",
+                 tryIt: "Check that the dot at the top left is green. If it isn't, check the USB cable and that the supply is switched on.",
                  done: { m, _, _ in m.connected }),
         TourStep(spots: [.meters], title: "Readings",
                  text: "The measured output voltage and current, and the power they make, updated about six times a second. The value in control is outlined: blue in constant voltage (CV), red when the supply limits the current (CC)."),
@@ -77,15 +73,15 @@ enum Tour {
                  done: { m, _, b in m.softStart != b.softStart || m.softEnd != b.softEnd }),
         TourStep(spots: [.output], title: "Output",
                  text: "Set the current limit first, then click OUTPUT to switch the output on. ⌘. switches it off immediately. This tour doesn't switch the output on."),
-        TourStep(spots: [.tabs], tab: .chart, title: "Charts",
-                 text: "Voltage, current and power over time. Drag or swipe to look back, pinch to zoom, and click Go Live to follow the newest readings again. Hover for exact values. Right-click a chart to set its scale.",
-                 tryIt: "Choose a different time range, such as 1 min.",
+        TourStep(spots: [.charts], title: "Charts",
+                 text: "Voltage, current and power over time, always in view. Drag or swipe to look back, pinch to zoom, and click Go Live in the toolbar to follow the newest readings again. Hover for exact values. Right-click a chart to set its scale.",
+                 tryIt: "Choose a different time range in the toolbar, such as 1 min.",
                  done: { _, ui, b in ui.chartWindow != b.chartWindow }),
-        TourStep(spots: [.tabs], tab: .sequence, title: "Sequences",
-                 text: "A sequence runs a list of steps, each with a voltage, current, duration and output state. Add steps by hand or with the ramp generator."),
-        TourStep(spots: [.tabs], tab: .charger, title: "Battery charger",
-                 text: "Charges Li-ion/LiPo, LiFePO4 and lead-acid batteries. Enter the capacity and a charge rate; the currents and time limit are calculated. Read the checklist in the tab before the first charge."),
-        TourStep(spots: [.tabs], tab: .safety, title: "Limits and cut-offs",
+        TourStep(spots: [.toolPanel], tool: .sequence, title: "Tools: sequences",
+                 text: "The panel on the right holds one tool at a time; choose it at the top. You can hide the panel, and the controls on the left, from the toolbar. A sequence runs a list of steps, each with a voltage, current, duration and output state. Add steps by hand or with the ramp generator."),
+        TourStep(spots: [.toolPanel], tool: .charger, title: "Battery charger",
+                 text: "Charges Li-ion/LiPo, LiFePO4 and lead-acid batteries. Enter the capacity and a charge rate; the currents and time limit are calculated. Read the checklist in the panel before the first charge."),
+        TourStep(spots: [.toolPanel], tool: .safety, title: "Limits and cut-offs",
                  text: "Soft limits cap the voltage and current that can be set. Cut-offs switch the output off after a time, on over-current, or at a charge or energy total. Changes take effect when you click Apply Changes.",
                  tryIt: "Change a setting and click Apply Changes.",
                  done: { m, _, b in m.limits != b.limits && m.limitsDraft == nil }),
@@ -93,20 +89,32 @@ enum Tour {
                  text: "KA3005P can show the voltage and current in the menu bar, with quick controls when you click it, and ⚠︎ when the supply limits the current unexpectedly. You can change this later in Settings.",
                  menuBarChoice: true),
         TourStep(title: "Tour complete",
-                 text: "Settings (⌘,) has the menu bar, startup, update and webhook options. Help › KA3005P Help (⌘?) describes every feature, and Help › Take the Tour shows this tour again."),
+                 text: "Settings (⌘,) has the menu bar, startup and update options, your own quick buttons, and the connections to other tools (API, AI assistants, webhook). Help › KA3005P Help (⌘?) describes every feature, and Help › Take the Tour shows this tour again."),
     ]
 }
 
 /// Window UI state shared with the tour: the selected tab, the chart range and the tour step.
 final class UIState: ObservableObject {
     // Restored at launch ("restore the previous state when your app restarts").
-    @Published var tab: MainTab { didSet { Prefs.store.set(tab.rawValue, forKey: "tab") } }
+    /// The tool in the panel on the right, and whether each side pane is showing.
+    @Published var tool: Tool { didSet { Prefs.store.set(tool.rawValue, forKey: "tool") } }
+    @Published var showControls: Bool { didSet { Prefs.store.set(showControls, forKey: "showControls") } }
+    @Published var showInspector: Bool { didSet { Prefs.store.set(showInspector, forKey: "showInspector") } }
     @Published var chartWindow: ChartWindow { didSet { Prefs.store.set(chartWindow.rawValue, forKey: "chartWindow") } }
 
     init() {
         let d = Prefs.store
-        tab = d.string(forKey: "tab").flatMap(MainTab.init(rawValue:)) ?? .chart
+        // Before 3.0 the window had tabs; the tab that was open then is the tool to start with.
+        tool = (d.string(forKey: "tool") ?? d.string(forKey: "tab")).flatMap(Tool.init(rawValue:)) ?? .sequence
+        showControls = d.object(forKey: "showControls") as? Bool ?? true
+        showInspector = d.object(forKey: "showInspector") as? Bool ?? true
         chartWindow = d.string(forKey: "chartWindow").flatMap(ChartWindow.init(rawValue:)) ?? .m5
+    }
+
+    /// Shows a tool, opening the panel if it's hidden.
+    func show(_ tool: Tool) {
+        self.tool = tool
+        if !showInspector { showInspector = true }
     }
 
     @Published private(set) var tourStep: Int?
@@ -119,7 +127,10 @@ final class UIState: ObservableObject {
     func go(_ i: Int) {
         guard Tour.steps.indices.contains(i) else { return endTour() }
         baseline = TourSnapshot(Shared.model, self)
-        if let tab = Tour.steps[i].tab { self.tab = tab }
+        // Open what the step is about.
+        let step = Tour.steps[i]
+        if let tool = step.tool { show(tool) }
+        if !showControls, !Set(step.spots).isDisjoint(with: [.meters, .setpoints, .quick, .protection, .soft, .output]) { showControls = true }
         tourStep = i
     }
 

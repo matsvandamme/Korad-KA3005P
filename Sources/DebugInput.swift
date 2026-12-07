@@ -70,6 +70,18 @@ enum DebugInput {
             if let choose = body["choose"] as? String, let item = menu.items.first(where: { $0.title == choose }), let action = item.action {
                 NSApp.sendAction(action, to: item.target, from: item)
             }
+        case "event":
+            // An event for the app's event loop, as any real click or key press is. (Undo steps
+            // are closed off at the end of each event; without events, as in a test copy in the
+            // background, successive changes would count as one step.)
+            if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) {
+                NSApp.postEvent(e, atStart: false)
+            }
+        case "undo":
+            window.undoManager?.undo()  // what Edit › Undo does
+        case "redo":
+            window.undoManager?.redo()
         case "clear":
             Shared.model.clearHistory()  // what the Clear… button does once confirmed
         default:
@@ -84,6 +96,8 @@ enum DebugInput {
             "hover_chart": scene.hover.chart?.title as Any? ?? NSNull(),
             "first_responder": window.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none",
             "scales": scene.prefs.scales.map { $0.mode.rawValue },
+            "undo": Shared.model.undoManager.map { "\($0.canUndo ? $0.undoMenuItemTitle : "nothing to undo") / \($0.canRedo ? $0.redoMenuItemTitle : "nothing to redo")" } ?? "no undo manager",
+            "window_undo": window.undoManager.map { $0 === Shared.model.undoManager ? "same" : "different" } ?? "none",
         ]
         out.merge(extra) { a, _ in a }
         return out

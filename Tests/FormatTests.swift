@@ -45,6 +45,15 @@ import Foundation
             check(Fmt.parse(bad) == nil, "\"\(bad)\" should be refused, got \(String(describing: Fmt.parse(bad)))")
         }
 
+        // Lists of quick values: spaces or semicolons between them, a point or comma within.
+        equal(Fmt.values("1.8 3.3 5", limit: 30, most: 7), [1.8, 3.3, 5])
+        equal(Fmt.values("  12;5 ;  3,3  ", limit: 30, most: 7), [3.3, 5, 12], "sorted, comma decimals")
+        equal(Fmt.values("5 5 5", limit: 30, most: 7), [5], "no repeats")
+        equal(Fmt.values("0.05  0.1  0.5  1  2  5", limit: 5, most: 6), [0.05, 0.1, 0.5, 1, 2, 5])
+        for bad in ["", "   ", "5 x", "31", "0", "-1 5", "1 2 3 4 5 6 7 8", "1e2"] {
+            check(Fmt.values(bad, limit: 30, most: 7) == nil, "\"\(bad)\" should be refused")
+        }
+
         // Round trip: what a field shows parses back to the same value.
         for x in [0.0, 0.05, 0.1, 0.5, 1.8, 3.3, 5, 12, 24, 30, 0.001, 4.999] {
             equal(Fmt.parse(Fmt.field(x, maxDecimals: 3)), x, "round trip of \(x)")

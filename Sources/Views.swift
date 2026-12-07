@@ -10,142 +10,10 @@ import SwiftUI
 
 // MARK: - Main window
 
-struct ContentView: View {
-    @ObservedObject var m: PSUModel
-    @ObservedObject var ui: UIState
-    @ObservedObject var settings: AppSettings
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The live readings for this window; they pause while the window can't be seen. Not
-    /// observed here: this view passes them on to the few views that show readings.
-    private let readings = Shared.mainReadings
-
-    var body: some View {
-        let _ = Redraws.count("ContentView")
-        VStack(spacing: 0) {
-            ConnectionBar(m: m)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-            Divider()
-            HStack(alignment: .top, spacing: 0) {
-                ScrollView { ControlPanel(m: m, readings: readings).padding(16) }
-                    .frame(width: 370)
-                    .background(Brand.canvas)
-                Divider()
-                TabView(selection: $ui.tab) {
-                    ChartTab(m: m, ui: ui, scene: Shared.mainChart, prefs: Shared.mainChart.prefs).padding(12).tabItem { Text("Chart") }.tag(MainTab.chart)
-                    SequenceTab(m: m).padding(12).tabItem { Text("Sequence") }.tag(MainTab.sequence)
-                    ChargerTab(m: m, readings: readings).tabItem { Text("Charger") }.tag(MainTab.charger)
-                    MemoryTab(m: m).padding(12).tabItem { Text("Memories") }.tag(MainTab.memories)
-                    SafetyTab(m: m).tabItem { Text("Safety") }.tag(MainTab.safety)
-                    LogTab(m: m).padding(12).tabItem { Text("Log & API") }.tag(MainTab.log)
-                }
-                .padding(10)
-                .tourSpot(.tabs)
-            }
-        }
-        .frame(minWidth: 980, minHeight: 660)
-        .background(WindowReader { Shared.mainReadings.attach($0) })
-        .overlayPreferenceValue(TourAnchors.self) { anchors in
-            TourOverlay(m: m, ui: ui, anchors: anchors)
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: ui.tourStep)
-        .onAppear {
-            Shared.openWindow = openWindow
-            // KA3005P_TOUR_STEP=n opens the tour at step n (screenshots, testing).
-            if let n = ProcessInfo.processInfo.environment["KA3005P_TOUR_STEP"].flatMap(Int.init) {
-                ui.go(n)
-            } else if settings.noticeAccepted, !settings.welcomeShown, ui.tourStep == nil {
-                ui.startTour()
-            }
-        }
-        // The safety notice comes first; the tour follows once it's accepted.
-        .sheet(isPresented: Binding(get: { !settings.noticeAccepted || ui.showNotice },
-                                    set: { if !$0 { ui.showNotice = false } })) {
-            SafetyNoticeView(s: settings) {
-                ui.showNotice = false
-                if !settings.welcomeShown, ui.tourStep == nil { ui.startTour() }
-            }
-            .interactiveDismissDisabled(!settings.noticeAccepted)
-        }
-        .tint(Brand.accent)
-    }
-}
-
-struct ConnectionBar: View {
-    @ObservedObject var m: PSUModel
-
-    var body: some View {
-        let _ = Redraws.count("ConnectionBar")
-        HStack(spacing: 10) {
-            VMATLockup(height: 20)
-            Text("KA3005P").font(.headline).foregroundStyle(.secondary)
-            Divider().frame(height: 18).padding(.horizontal, 4)
-            HStack(spacing: 10) {
-            Circle()
-                .fill(m.connected ? Color.green : (m.connecting ? Color.orange : Color.secondary))
-                .frame(width: 9, height: 9)
-            Text(m.idn ?? (m.connecting ? "Connecting…" : (m.selectedPort.isEmpty ? "Looking for the supply…" : "Not connected")))
-                .font(.callout.weight(.medium))
-            if !m.connected, let e = m.error {
-                Text(e).font(.caption).foregroundStyle(.red).lineLimit(1)
-            }
-            }
-            .tourSpot(.connection)
-            if m.demo {
-                DemoBar(m: m)
-            } else if !m.connected, !m.connecting, !m.supplyFound {
-                Button("Try Demo Mode") { m.setDemo(true) }
-                    .controlSize(.small)
-                    .help("Try the app with a simulated supply")
-            }
-            Spacer()
-            // Connecting is automatic; this only says where.
-            if m.demo {
-                Text("Simulated supply").font(.caption).foregroundStyle(.secondary)
-            } else if !m.selectedPort.isEmpty {
-                Text(m.selectedPort.replacingOccurrences(of: "/dev/cu.", with: ""))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .help(m.portDevices[m.selectedPort]?.name ?? "")
-            }
-        }
-    }
-}
-
 // MARK: - Front panel
 
 enum SetpointField: Hashable {
     case volts, amps
-}
-
-/// Shown beside the connection status in demo mode: a badge that can't be missed, what the
-/// simulated supply is connected to, and the way out.
-struct DemoBar: View {
-    @ObservedObject var m: PSUModel
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Label("Demo", systemImage: "theatermasks")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Brand.power.opacity(0.25)))
-                .overlay(Capsule().stroke(Brand.power, lineWidth: 1))
-                .help("A simulated supply: nothing real is being controlled")
-                .accessibilityLabel("Demo mode, simulated supply")
-            Picker("Simulated load", selection: Binding(get: { m.demoLoad }, set: { m.setDemoLoad($0) })) {
-                ForEach(DemoLoad.allCases) { Text($0.label).tag($0) }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .fixedSize()
-            .help("What is connected to the simulated supply")
-            Button(m.supplyFound ? "Connect to the Supply" : "Exit Demo Mode") { m.setDemo(false) }
-                .controlSize(.small)
-                .help(m.supplyFound ? "A supply was found: leave demo mode and connect to it" : "Go back to looking for a supply")
-        }
-    }
 }
 
 /// The three large readouts. Their numbers are live labels fed by the readings (LiveLabel),
@@ -242,6 +110,8 @@ struct SetpointsView: View {
 struct ControlPanel: View {
     @ObservedObject var m: PSUModel
     let readings: WindowReadings
+    /// For the quick buttons, which can be changed in Settings.
+    @ObservedObject private var settings = Shared.settings
 
     var body: some View {
         let _ = Redraws.count("ControlPanel")
@@ -262,22 +132,22 @@ struct ControlPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 Caption("Quick voltage")
                 HStack(spacing: 4) {
-                    ForEach(PSUModel.quickVolts, id: \.self) { v in
+                    ForEach(settings.quickVolts, id: \.self) { v in
                         Button(String(format: "%g V", v)) {
                             m.apply(volts: v)
                         }
                         .disabled(v > m.limits.maxVolts)
-                        .help(v > m.limits.maxVolts ? "Above the \(Fmt.field(m.limits.maxVolts, maxDecimals: 2)) V soft limit (Safety tab)" : "")
+                        .help(v > m.limits.maxVolts ? "Above the \(Fmt.field(m.limits.maxVolts, maxDecimals: 2)) V soft limit (Safety panel)" : "")
                     }
                 }
                 Caption("Quick current")
                 HStack(spacing: 6) {
-                    ForEach(PSUModel.quickAmps, id: \.self) { a in
+                    ForEach(settings.quickAmps, id: \.self) { a in
                         Button(a < 0.5 ? String(format: "%.0f mA", a * 1000) : String(format: "%g A", a)) {
                             m.apply(amps: a)
                         }
                         .disabled(a > m.limits.maxAmps)
-                        .help(a > m.limits.maxAmps ? "Above the \(Fmt.field(m.limits.maxAmps, maxDecimals: 3)) A soft limit (Safety tab)" : "")
+                        .help(a > m.limits.maxAmps ? "Above the \(Fmt.field(m.limits.maxAmps, maxDecimals: 3)) A soft limit (Safety panel)" : "")
                     }
                 }
                 Caption("Memories — click to recall, right-click to save")
@@ -324,17 +194,11 @@ struct ControlPanel: View {
                     : "Soft end: ramping down, then off. Press Output to switch off now.")
             }
             if m.chargeActive {
-                Caption("The charger is controlling the supply (Charger tab).")
+                Caption("The charger is controlling the supply (Charger panel).")
             }
 
             TotalsLine(readings: readings, since: m.outputOnSince) { m.resetTotals() }
 
-            if let trip = m.lastTrip {
-                Label(trip, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red)
-            }
-            if let msg = m.message {
-                Text(msg).font(.caption).foregroundStyle(.orange)
-            }
         }
         .disabled(!m.connected)
     }
@@ -656,16 +520,23 @@ struct SequenceTab: View {
             }
             .disabled(m.seqRunning)
 
-            GroupBox("Ramp generator — appends one step per voltage") {
-                HStack(alignment: .bottom, spacing: 10) {
-                    field("From V", $ramp.from)
-                    field("To V", $ramp.to)
-                    field("Step V", $ramp.step)
-                    field("Dwell s", $ramp.dwell)
-                    field("Current A", $ramp.amps)
-                    Button("Add Ramp") { m.addRamp(from: ramp.from, to: ramp.to, step: ramp.step, dwell: ramp.dwell, amps: ramp.amps) }
+            GroupBox("Ramp generator") {
+                // Two rows, so it fits the tool panel at its narrowest.
+                Grid(alignment: .bottomLeading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow {
+                        field("From V", $ramp.from)
+                        field("To V", $ramp.to)
+                        field("Step V", $ramp.step)
+                    }
+                    GridRow {
+                        field("Dwell s", $ramp.dwell)
+                        field("Current A", $ramp.amps)
+                        Button("Add Ramp") { m.addRamp(from: ramp.from, to: ramp.to, step: ramp.step, dwell: ramp.dwell, amps: ramp.amps) }
+                            .help("Appends one step per voltage from the first to the last")
+                    }
                 }
                 .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .disabled(m.seqRunning)
         }
@@ -719,22 +590,19 @@ struct SafetyTab: View {
             }
 
             Section {
-                HStack {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(m.limitsDraft == nil ? "All changes applied" : "You have changes that aren't applied yet")
                         .font(.callout)
                         .foregroundStyle(m.limitsDraft == nil ? Color.secondary : Color.orange)
-                    Spacer()
-                    Button("Revert") { m.limitsDraft = nil }
-                        .disabled(m.limitsDraft == nil)
-                    Button("Apply Changes", action: apply)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(m.limitsDraft == nil)
+                    HStack {
+                        Spacer()
+                        Button("Revert") { m.limitsDraft = nil }
+                            .disabled(m.limitsDraft == nil)
+                        Button("Apply Changes", action: apply)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(m.limitsDraft == nil)
+                    }
                 }
-            }
-
-            Section("Notifications") {
-                Toggle("Notify on current limit (CC), cut-offs, unexpected output off, sequence done and USB loss",
-                       isOn: $m.notificationsOn)
             }
 
             if let trip = m.lastTrip {
@@ -763,89 +631,16 @@ struct SafetyTab: View {
         }
     }
 
+    /// A cut-off: its switch, with its values on the line below (side by side they don't fit
+    /// the tool panel at its narrowest).
     private func cutoff<Content: View>(_ title: String, _ on: Binding<Bool>, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 6) {
-            Toggle(title, isOn: on).frame(width: 140, alignment: .leading)
-            Spacer()
-            content()
-        }
-    }
-}
-
-// MARK: - Log & API
-
-struct LogTab: View {
-    @ObservedObject var m: PSUModel
-
-    var body: some View {
-        let _ = Redraws.count("LogTab")
-        ScrollView {
-            content.padding(.trailing, 8)
-        }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GroupBox("CSV logging") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Button(m.logging ? "Stop Logging" : "Start Logging") {
-                            m.logging ? m.stopLogging() : m.startLogging()
-                        }
-                        if let url = m.logURL {
-                            Circle().fill(Color.red).frame(width: 8, height: 8)
-                            Text(url.lastPathComponent).font(.callout.monospaced())
-                        }
-                    }
-                    HStack {
-                        Button("Open Logs Folder") {
-                            try? FileManager.default.createDirectory(at: PSUModel.logDirectory, withIntermediateDirectories: true)
-                            NSWorkspace.shared.open(PSUModel.logDirectory)
-                        }
-                        Button("Export Chart History…") { m.exportHistory() }
-                            .disabled(!m.hasReadings || m.exporting)
-                        if m.exporting { ProgressView().controlSize(.small) }
-                    }
-                    Caption("One row per reading: time, setpoints, volts, amps, watts, mode, Ah and Wh. Saved in ~/Library/Application Support/KA3005P/logs.")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(6)
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(title, isOn: on)
+            HStack(spacing: 6) {
+                content()
             }
-
-            GroupBox("Local API") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(m.apiStatus).font(.callout.monospaced()).textSelection(.enabled)
-                    Text("""
-                    GET  /status               readings, setpoints, output, totals
-                    GET  /history?seconds=60   recent samples
-                    GET  /stats?seconds=60     min, max, mean, mAh, Wh
-                    POST /set             {"volts": 5, "amps": 0.5}
-                    POST /output          {"on": true}
-                    POST /protection      {"ovp": true, "ocp": false}
-                    POST /recall          {"slot": 1}
-                    POST /save            {"slot": 1}
-                    GET  /memories             M1–M5 as last read
-                    POST /memories/read   (output off)
-                    POST /memory          {"slot": 5, "volts": 5, "amps": 0.5}
-                    POST /sequence/run    {"steps": [{"volts": 5, "amps": 0.5, "seconds": 10}]}
-                    POST /sequence/stop   {"output_off": true}
-                    POST /charge/start    {"chemistry": "li-ion", "cells": 1, "amps": 0.5}
-                    POST /charge/stop
-                    """)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    Caption("Only reachable from this Mac. POSTs need Content-Type: application/json; browser requests are refused. Soft limits apply. The README lists every option.")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(6)
-            }
-
-            GroupBox("AI Assistants (MCP)") {
-                MCPSetupView()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(6)
-            }
-            Caption("Webhooks are set up in Settings (⌘,).")
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }

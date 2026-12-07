@@ -33,7 +33,9 @@ enum Manual {
                     body: (SafetyNotice.points + [SafetyNotice.legal]).joined(separator: "\n\n")),
         ManualTopic(id: "start", title: "Getting started", symbol: "play.circle", body: """
             1. Connect the KA3005P to your Mac with its USB cable and switch it on. No driver is needed.
-            2. Open KA3005P. It finds the supply and connects by itself; the supply's name appears at the top left with a green dot.
+            2. Open KA3005P. It finds the supply and connects by itself; the supply's name appears in the toolbar, at the top left, with a green dot.
+
+            **The window.** The controls are on the left, the charts in the middle, and one tool at a time in the panel on the right: **Sequence**, **Charger**, **Memories** or **Safety**, chosen at the top of the panel. The two buttons at the ends of the toolbar hide and show the controls and the tool panel; the charts are always there. Messages from the app appear in a line under the charts.
 
             The app connects whenever the supply is plugged in, and reconnects by itself if the USB link drops. It only opens a port that belongs to a KA3005P, so other USB devices are left alone.
 
@@ -50,7 +52,9 @@ enum Manual {
 
             **Quick buttons** set common values with one click. **Max** sets the soft limit; for voltage this only works while the output is off.
 
-            **To switch the output on**, set the current limit first, then click **OUTPUT** or press ⇧⌘O. To switch it off, click **OUTPUT** again or press ⌘. (Command-period).
+            **To switch the output on**, set the current limit first, then click **OUTPUT**, or **Output** in the toolbar. To switch it off, click it again, or press ⌘. (Command-period) to switch off at once. Switching the output on has no keyboard shortcut, so a slip of the finger can't power what's connected.
+
+            **Undo.** **Edit › Undo** (⌘Z) puts the previous voltage or current setpoint back. It never switches the output, and while the output is on it won't raise the voltage or the current limit.
 
             **CV and CC.** In constant voltage (CV) the supply holds the set voltage. In constant current (CC) it limits the current and the voltage drops. The readout that is in control has a coloured outline.
 
@@ -70,14 +74,14 @@ enum Manual {
 
             - **Recall:** click M1–M5, or choose **Supply › Recall M1**–**M5** (⌘1–⌘5). The output must be off.
             - **Save:** right-click M1–M5 and choose **Save Current Setpoints**.
-            - **View and edit:** open the **Memories** tab and click **Read from Supply**. Edit the values and click **Save to M1**–**M5**. Every save is read back to check it.
+            - **View and edit:** show **Memories** in the tool panel and click **Read from Supply**. Edit the values and click **Save to M1**–**M5**. Every save is read back to check it.
 
             The supply can only show a memory by recalling it, so reading and saving need the output off. Your setpoints are restored afterwards.
             """),
         ManualTopic(id: "sequence", title: "Sequences", symbol: "list.number", body: """
             A sequence is a list of steps, each with a voltage, current, duration and output state.
 
-            1. Open the **Sequence** tab.
+            1. Show **Sequence** in the tool panel (⌥⌘1).
             2. Click **Add Step** for each step, or use the ramp generator to add one step per voltage.
             3. Choose **Loop** and **Output off at end** if needed.
             4. Click **Run Sequence**.
@@ -87,9 +91,9 @@ enum Manual {
         ManualTopic(id: "charger", title: "Battery charger", symbol: "battery.75percent", body: """
             The charger uses constant current, then constant voltage, and stops when the current falls below the end current. It supports Li-ion/LiPo, LiFePO4 and lead-acid, 1–12 cells in series.
 
-            1. Open the **Charger** tab and choose the chemistry and number of cells.
+            1. Show **Charger** in the tool panel (⌥⌘2) and choose the chemistry and number of cells.
             2. Enter the capacity in mAh and choose a charge rate. The charge current, end current and time limit are filled in; check them against the battery's datasheet.
-            3. Read the checklist in the tab, connect the battery with the output off, and click **Start Charging**.
+            3. Read the checklist in the panel, connect the battery with the output off, and click **Start Charging**.
 
             **Checks.** Lithium cells below 2.5 V per cell (LiFePO4: 2.0 V) are refused as over-discharged. Deeply discharged cells are pre-charged at a low current first. The time limit always applies.
 
@@ -107,10 +111,10 @@ enum Manual {
             - when the current stays above a threshold for a set time,
             - when a charge (Ah) or energy (Wh) total is reached. Totals count from the last **Reset** below the output button.
 
-            Changes in the **Safety** tab take effect when you click **Apply Changes** or press Return. **Revert** discards them.
+            Changes in the **Safety** panel take effect when you click **Apply Changes** or press Return. **Revert** discards them.
             """),
         ManualTopic(id: "logging", title: "Charts, logging and export", symbol: "chart.xyaxis.line", body: """
-            The **Chart** tab shows voltage, current and power. While it's **live**, the right edge is now and new readings scroll in; the marks count back from now.
+            The charts show voltage, current and power, and are always in view. The toolbar has the time range (1 min to 2 h), **Go Live** and **Zoom to Fit**. While the charts are **live**, the right edge is now and new readings scroll in; the marks count back from now.
 
             - **Look back:** drag a chart to the right, swipe on a trackpad (or Shift-scroll), or press ←. The view stops following and the marks show clock times. → moves forward again.
             - **Zoom:** pinch, or ⌘-scroll, around the pointer. 1 min, 5 min, 30 min and 2 h set the width; **Fit** shows everything recorded so far.
@@ -129,9 +133,9 @@ enum Manual {
 
             The lines show the readings averaged over at least half a second, and over longer stretches when zoomed out, which smooths the measurement noise. The hover details, logs and exports have the exact readings.
 
-            The app keeps the last 24 hours of readings, and saves them on this Mac as they arrive, so they are still there after you quit, update or restart. Where the app wasn't running, the line has a break. **Clear…** removes them from the charts and from disk. The charge and energy totals start from zero each time the app starts.
+            The app keeps the last 24 hours of readings, and saves them on this Mac as they arrive, so they are still there after you quit, update or restart. Where the app wasn't running, the line has a break. **File › Clear History…** (also on a right-click of a chart) removes them from the charts and from disk. The charge and energy totals start from zero each time the app starts.
 
-            To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L) or use the **Log & API** tab. Files are saved in ~/Library/Application Support/KA3005P/logs.
+            To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L). While a log is being written, **Logging** shows in the toolbar; click it to stop. Files are saved in ~/Library/Application Support/KA3005P/logs (**File › Show Logs in Finder**).
 
             To save the chart history, choose **File › Export Chart History…** (⇧⌘E). The export has the same columns as a log: time, elapsed seconds, the setpoints, volts, amps, watts, mode, and the Ah and Wh totals.
             """),
@@ -148,10 +152,11 @@ enum Manual {
         ManualTopic(id: "settings", title: "Settings", symbol: "gearshape", body: """
             Choose **KA3005P › Settings…** (⌘,) to set:
 
-            - **Menu bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
-            - **Launch at login.**
+            - **General:** launch at login, and your own **quick buttons**: type the voltages and currents you use most, separated by spaces.
+            - **Menu Bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
+            - **Notifications:** notifications on this Mac, and a webhook that sends events to a URL (see Webhooks).
+            - **Integrations:** setting up AI assistants (MCP), and the local API's address and endpoints.
             - **Updates:** automatic checks, or **Check Now**.
-            - **Webhook:** send cut-offs and other events to a URL (see Webhooks).
             """),
         ManualTopic(id: "updates", title: "Updates", symbol: "arrow.down.circle", body: """
             Once a day, KA3005P checks GitHub for a newer release. If there is one, the KA3005P menu and the menu bar panel show **Update to** followed by the version number. Choose it to read the release notes and install. You can also choose **KA3005P › Check for Updates…** at any time.
@@ -163,9 +168,10 @@ enum Manual {
         ManualTopic(id: "keys", title: "Keyboard shortcuts", symbol: "keyboard", body: """
             - ⌘. — Turn output off immediately (skips soft end)
             - Right-click the menu bar item — the same, from any app
-            - ⇧⌘O — Turn output on or off
+            - ⌘Z — Undo a voltage or current setpoint
             - ⌘1 to ⌘5 — Recall memory M1 to M5
-            - ⌥⌘1 to ⌥⌘6 — Show a tab
+            - ⌥⌘1 to ⌥⌘4 — Show Sequence, Charger, Memories or Safety in the tool panel
+            - ⌃⌘S and ⌥⌘I — Show or hide the controls and the tool panel
             - ← and → — Look back and forward in the charts (click a chart first)
             - End — Go back to live in the charts
             - ⇧⌘E — Export chart history
@@ -176,9 +182,9 @@ enum Manual {
         ManualTopic(id: "scripts", title: "Scripts, MCP and API", symbol: "terminal", body: """
             **Command line.** ka3005p.py controls the supply from Terminal (status, set, on, off, watch and more) and can be used as a Python library.
 
-            **MCP server.** The MCP server included in the app lets AI assistants read and control the supply. To set it up, open the **Log & API** tab and click **Add** next to Claude Code, Codex, Claude Desktop, Cursor or VS Code, then restart that assistant. **Show Setup** shows the command or configuration entry if you prefer to add it yourself. Existing configuration files are backed up first (with the extension .ka3005p-backup).
+            **MCP server.** The MCP server included in the app lets AI assistants read and control the supply. To set it up, open **Settings › Integrations** and click **Add** next to Claude Code, Codex, Claude Desktop, Cursor or VS Code, then restart that assistant. **Show Setup** shows the command or configuration entry if you prefer to add it yourself. Existing configuration files are backed up first (with the extension .ka3005p-backup).
 
-            **Local API.** The app serves JSON at http://127.0.0.1:53005, reachable only from this Mac. The **Log & API** tab lists the endpoints.
+            **Local API.** The app serves JSON at http://127.0.0.1:53005, reachable only from this Mac. **Settings › Integrations** lists the endpoints.
 
             While the app is running, all three go through it and its limits and cut-offs apply. See the README on GitHub for details.
             """),
@@ -203,7 +209,7 @@ enum Manual {
 
             **The front panel buttons don't respond.** The supply locks its front panel while it is controlled over USB. To use the front panel, quit KA3005P; if the panel stays locked, unplug the USB cable.
 
-            **No notifications.** Turn them on in the **Safety** tab, then allow KA3005P in System Settings › Notifications.
+            **No notifications.** Turn them on in **Settings › Notifications**, then allow KA3005P in System Settings › Notifications.
             """),
     ]
 }

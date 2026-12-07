@@ -185,7 +185,7 @@ final class APIServer {
             m.stopSequence(turnOff: json["output_off"] as? Bool ?? true)
             reply(200, m.statusDict())
         case ("POST", "/sequence/run"):
-            // Replaces the app's sequence (it shows in the Sequence tab) and starts it.
+            // Replaces the app's sequence (it shows in the Sequence panel) and starts it.
             guard let raw = json["steps"] as? [[String: Any]], !raw.isEmpty, raw.count <= 1000 else {
                 return bad("Give steps: [{volts, amps, seconds, output}], 1-1000 of them")
             }

@@ -106,7 +106,7 @@ TOOLS += [
     {
         "name": "run_sequence",
         "description": "Run a list of steps (volts, amps, seconds, output on/off) one after another. Replaces the "
-                       "sequence in the app's Sequence tab and returns immediately; poll get_status to follow it. "
+                       "sequence in the app's Sequence panel and returns immediately; poll get_status to follow it. "
                        "Energizes the terminals." + APP_NOTE,
         "inputSchema": {"type": "object", "properties": {
             "steps": {"type": "array", "items": STEP_SCHEMA, "minItems": 1, "maxItems": 1000},

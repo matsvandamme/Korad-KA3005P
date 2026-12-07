@@ -6,6 +6,14 @@ import AppKit
 import Foundation
 import UserNotifications
 
+/// Something the app tells you in its status line.
+struct Notice: Equatable {
+    enum Kind { case done, warning }
+    var text: String
+    var kind: Kind
+    var id = UUID()
+}
+
 /// Soft limits and automatic cut-offs. Every setpoint path goes through PSUModel.apply,
 /// which enforces maxVolts/maxAmps; the cut-offs are checked on every reading.
 struct Limits: Codable, Equatable {
@@ -45,8 +53,6 @@ struct Step: Codable, Identifiable, Equatable {
 final class PSUModel: ObservableObject {
     typealias Done = (String?) -> Void
 
-    static let quickVolts = [1.8, 3.3, 5.0, 9.0, 12.0, 24.0, 30.0]
-    static let quickAmps = [0.05, 0.1, 0.5, 1.0, 2.0, 5.0]
 
     // Demo mode: a simulated supply (Simulator.swift) stands in for the real one. Never
     // remembered between launches, and no serial port is opened while it's on.
@@ -148,10 +154,29 @@ final class PSUModel: ObservableObject {
             if notificationsOn { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
         }
     }
-    /// Safety tab edits not applied yet (nil = none); applied in one go with Apply Changes.
+    /// Safety panel edits not applied yet (nil = none); applied in one go with Apply Changes.
     @Published var limitsDraft: Limits?
     @Published var lastTrip: String?
-    @Published var message: String?
+    /// The main window's undo manager, for undoing setpoint changes (Edit › Undo).
+    weak var undoManager: UndoManager?
+
+    /// What the app has to tell you: a warning or a refusal, or word that something was done.
+    /// Shown in the status line under the charts.
+    @Published var notice: Notice?
+    /// A warning. (Setting nil clears whatever is showing.)
+    var message: String? {
+        get { notice?.text }
+        set { notice = newValue.map { Notice(text: $0, kind: .warning) } }
+    }
+
+    /// Word that something was done. It goes away by itself after a few seconds.
+    func note(_ text: String) {
+        let notice = Notice(text: text, kind: .done)
+        self.notice = notice
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            if self?.notice?.id == notice.id { self?.notice = nil }
+        }
+    }
 
     // Sequence
     @Published var steps: [Step] { didSet { persist(steps, "steps") } }
@@ -490,6 +515,7 @@ final class PSUModel: ObservableObject {
             volts = nil
         }
         message = nil
+        registerUndo(volts: volts, amps: amps)
         // Current first, so raising both never briefly runs at the new voltage with the old limit.
         run({ dev in
             if let a = amps { try dev.setCurrent(a) }
@@ -497,6 +523,25 @@ final class PSUModel: ObservableObject {
             return try dev.readAll()
         }, done: done)
         return nil
+    }
+
+    /// Edit › Undo puts the previous setpoint back. It never switches the output, and while the
+    /// output is on it never raises the voltage or the current limit: an Undo pressed out of
+    /// habit mustn't put a higher voltage on what's connected.
+    private func registerUndo(volts: Double?, amps: Double?) {
+        guard let undoManager, volts != nil || amps != nil else { return }
+        let oldVolts = volts == nil ? nil : vset, oldAmps = amps == nil ? nil : iset
+        guard oldVolts != volts || oldAmps != amps else { return }
+        undoManager.registerUndo(withTarget: self) { m in
+            if m.outputOn, let v = oldVolts, v > m.vset {
+                m.message = String(format: "Not undone: that would raise the voltage to %.2f V with the output on", v)
+            } else if m.outputOn, let a = oldAmps, a > m.iset {
+                m.message = String(format: "Not undone: that would raise the current limit to %.3f A with the output on", a)
+            } else {
+                _ = m.apply(volts: oldVolts, amps: oldAmps)  // registers the redo
+            }
+        }
+        undoManager.setActionName(volts != nil && amps != nil ? "Set Voltage and Current" : (volts != nil ? "Set Voltage" : "Set Current"))
     }
 
     /// Switches the output, ramping the voltage per the soft start / soft end settings.
@@ -643,7 +688,7 @@ final class PSUModel: ObservableObject {
             try dev.save(slot)
             return try dev.readAll()
         }, done: { err in
-            if err == nil { self.message = "Saved current setpoints to M\(slot)" }
+            if err == nil { self.note("Saved current setpoints to M\(slot)") }
             done?(err)
         })
     }
@@ -907,7 +952,7 @@ final class PSUModel: ObservableObject {
             DispatchQueue.main.async {
                 self.exporting = false
                 switch result {
-                case .success: self.message = "Exported \(samples.count) readings to \(url.lastPathComponent)"
+                case .success: self.note("Exported \(samples.count) readings to \(url.lastPathComponent)")
                 case .failure(let error): self.message = "Export failed: \(error.localizedDescription)"
                 }
             }

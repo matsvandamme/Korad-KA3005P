@@ -200,23 +200,30 @@ struct MemoryTab: View {
             Caption("The supply can only show a memory by recalling it into the setpoints, so reading and saving need the output off. Your current setpoints are put back afterwards, and every save is read back to check it.")
                 .fixedSize(horizontal: false, vertical: true)
 
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    Text("Slot"); Text("Stored"); Text("Volts"); Text("Amps"); Text(""); Text("")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            // One memory per block: what's stored, then the values to save and the two actions.
+            // (A single row per memory is too wide for the tool panel.)
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(0..<5, id: \.self) { i in
-                    GridRow {
-                        Text("M\(i + 1)").bold()
-                        Text(m.memories[i].map { Fmt.value($0.volts, .volts) + "  " + Fmt.value($0.amps, .amps) } ?? "—")
-                            .monospacedDigit()
-                            .frame(width: 130, alignment: .leading)
-                        NumberField(value: $form.volts[i], digits: 2, live: true, label: "M\(i + 1) volts")
-                        NumberField(value: $form.amps[i], digits: 3, live: true, label: "M\(i + 1) amps")
-                        Button("Save to M\(i + 1)") { m.writeMemory(i + 1, volts: form.volts[i], amps: form.amps[i]) }
-                        Button("Recall") { m.recall(i + 1) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("M\(i + 1)").bold()
+                            Text(m.memories[i].map { Fmt.value($0.volts, .volts) + "   " + Fmt.value($0.amps, .amps) } ?? "not read yet")
+                                .monospacedDigit()
+                                .foregroundStyle(m.memories[i] == nil ? .secondary : .primary)
+                            Spacer()
+                            Button("Recall") { m.recall(i + 1) }
+                                .help("Put M\(i + 1) into the setpoints")
+                        }
+                        HStack(spacing: 6) {
+                            NumberField(value: $form.volts[i], digits: 2, live: true, width: 64, label: "M\(i + 1) volts")
+                            Text("V").foregroundStyle(.secondary)
+                            NumberField(value: $form.amps[i], digits: 3, live: true, width: 64, label: "M\(i + 1) amps")
+                            Text("A").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Save to M\(i + 1)") { m.writeMemory(i + 1, volts: form.volts[i], amps: form.amps[i]) }
+                        }
                     }
+                    if i < 4 { Divider() }
                 }
             }
             .disabled(blocked)
@@ -224,10 +231,6 @@ struct MemoryTab: View {
             if m.outputOn {
                 Text("Turn the output off to read or change the memories.").font(.caption).foregroundStyle(.orange)
             }
-            if let msg = m.message {
-                Text(msg).font(.caption).foregroundStyle(.orange)
-            }
-            Spacer()
         }
         .onChange(of: m.memories) { _, slots in
             for (i, s) in slots.enumerated() {

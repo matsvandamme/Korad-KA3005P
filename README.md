@@ -23,7 +23,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="The KA3005P app: readouts and controls on the left, live voltage, current and power charts on the right">
+  <img src="docs/screenshot-light.png" alt="The KA3005P app: readouts and controls on the left, live voltage, current and power charts in the middle, and the Sequence tool in the panel on the right. Shown in demo mode, with a simulated circuit board that keeps hitting the current limit.">
 </picture>
 
 > [!WARNING]
@@ -71,25 +71,33 @@ Everything uses the standard library only: no Xcode, no pip packages.
 
 **No supply at hand?** Click **Try Demo Mode** in the window, or choose **Supply › Demo Mode**, to use the app with a simulated supply: a circuit board that draws bursts of current, a resistor, a Li-ion cell you can charge, a short circuit, or nothing. A **Demo** badge shows while it's on. No real supply is controlled, and no notifications or webhooks are sent. Demo mode isn't offered while a supply is connected.
 
-### Front panel
+### The window
+
+The controls are on the left, the charts in the middle, and one tool at a time in a panel on the right. The toolbar has the connection status, the time range, **Go Live**, **Zoom to Fit** and the **Output** switch, and a button at each end to hide the controls or the tool panel. The charts are always in view, so you can watch them while a sequence or a charge runs. Messages from the app appear in a line under the charts.
+
+### Controls
 
 - **Setpoints** apply when you press Return or **Set**, never while you type. A decimal comma works. **Max** jumps to the soft limit; for voltage only while the output is off.
-- **Quick voltage and current** buttons set common values in one click.
+- **Quick voltage and current** buttons set common values in one click. Choose your own values in **Settings › General**.
+- **Undo** (⌘Z) puts the previous setpoint back. It never switches the output, and while the output is on it won't raise the voltage or the current limit.
 - **Memories**: click M1–M5 to recall (output off), right-click to save.
 - **OVP and OCP**: the supply can't report these, so the app remembers your last choice and sends it every time it connects (the first time: both off). A change made on the front panel is overwritten when the app connects.
 - **Soft start** ramps the voltage up from 0 when the output switches on, to limit the inrush into capacitors. **Soft end** ramps it down to 0 before switching off, then puts the setpoint back. Readings and cut-offs keep running during a ramp. Pressing Output again switches off at once, and so do ⌘. and the cut-offs. Neither works with OVP, which would trip during the ramp: soft start is refused and soft end is skipped.
 - Closing the window keeps the app running in the menu bar. Use **Quit** in the menu bar panel to stop it.
 
-### Tabs
+### Charts and tools
 
-| Tab | What it does |
+| Part | What it does |
 |---|---|
-| **Chart** | Voltage, current and power. Drag or swipe to look back (24 h of history, kept across restarts), pinch or ⌘-scroll to zoom, **Go Live** (or End, or double-click) to follow again; hover for exact values. Output on/off, current limiting, cut-offs and breaks in the readings are marked. Right-click a chart to set its vertical scale: from zero, fit to data, or a fixed range |
+| **Charts** | Voltage, current and power. Drag or swipe to look back (24 h of history, kept across restarts), pinch or ⌘-scroll to zoom, **Go Live** (or End, or double-click) to follow again; hover for exact values. Output on/off, current limiting, cut-offs and breaks in the readings are marked. Right-click a chart to set its vertical scale: from zero, fit to data, or a fixed range |
 | **Sequence** | A list of steps (volts, amps, seconds, output on/off), filled by hand or by the ramp generator. Optional loop and "output off at end" |
 | **Charger** | CC/CV battery charging. Enter the capacity in mAh and pick a rate, and the charge current, end current and time limit are filled in (see below) |
 | **Memories** | What's stored in M1–M5, and editing them. Every save is read back to check it |
 | **Safety** | Soft max voltage and current, which nothing in the app, API or MCP can exceed, and cut-offs that switch the output off after a timer, on sustained over-current, or at an Ah or Wh total. Changes take effect together when you click **Apply Changes** (or press Return in a field) |
-| **Log & API** | CSV logging to `~/Library/Application Support/KA3005P/logs`, chart export, and the API reference |
+
+**Sequence**, **Charger**, **Memories** and **Safety** are the tools in the panel on the right; choose one at the top of the panel or with ⌥⌘1 to ⌥⌘4.
+
+**Logging and export** are in the **File** menu: CSV logging to `~/Library/Application Support/KA3005P/logs` (the toolbar shows **Logging** while it runs), **Export Chart History…** and **Clear History…**.
 
 ### Battery charger
 
@@ -100,22 +108,23 @@ Everything uses the standard library only: no Xcode, no pip packages.
 - **Storage charge (Li-ion/LiPo):** charges to 3.80 V per cell. A cell already above that is left alone, because the supply can't discharge it.
 - **Not handled:** multi-cell lithium packs aren't balanced, so use a balance charger for those. NiMH and NiCd aren't supported.
 
-Read the checklist in the tab before your first charge.
+Read the checklist in the panel before your first charge.
 
 ### Menu bar and settings
 
 The menu bar shows the voltage and current while the output is on (or watts, volts or just an icon), **⚠︎** while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence. **Right-click it to switch the output off immediately**, from any app. Click it for a panel with the readings, a one-minute chart, setpoints (applied on Return), quick voltage and current buttons, memories, the running charge or sequence with a Stop button, and the Output button.
 
-**Settings** (⌘,) chooses what the menu bar shows, can hide the menu bar item or the Dock icon (not both), starts the app at login, turns the update check on or off, and sets up a webhook.
+**Settings** (⌘,) has five panes: **General** (launch at login, your own quick buttons), **Menu Bar** (what it shows; hiding the menu bar item or the Dock icon, not both), **Notifications** (on this Mac, and a webhook), **Integrations** (AI assistants and the local API) and **Updates**.
 
 ### Keyboard
 
 | Shortcut | Action |
 |---|---|
 | ⌘. | Output off (at once, skipping soft end) |
-| ⇧⌘O | Output on/off |
+| ⌘Z | Undo a setpoint change |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
-| ⌥⌘1 … ⌥⌘6 | Show a tab |
+| ⌥⌘1 … ⌥⌘4 | Show Sequence, Charger, Memories or Safety |
+| ⌃⌘S / ⌥⌘I | Show or hide the controls / the tool panel |
 | ← / → / End | Look back / forward in the charts / go back to live |
 | ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
 | ⌘, / ⌘? | Settings / KA3005P Help |
@@ -155,7 +164,7 @@ with open_psu() as psu:
 
 Let Claude, Codex or another MCP client read and drive the supply. The server is included in the app.
 
-**The easy way:** open the **Log & API** tab and click **Add** next to Claude Code, Codex, Claude Desktop, Cursor or VS Code, then restart that assistant. Existing configuration files are backed up first (`*.ka3005p-backup`).
+**The easy way:** open **Settings › Integrations** and click **Add** next to Claude Code, Codex, Claude Desktop, Cursor or VS Code, then restart that assistant. Existing configuration files are backed up first (`*.ka3005p-backup`).
 
 **By hand**, with the app in `/Applications`:
 
@@ -238,7 +247,7 @@ Requests from web browsers are refused, and POSTs must be sent as `application/j
 - **"Resource busy":** another program has the port open. Only one connection is allowed at a time; quit the app, or use the script without `--direct`.
 - **The app doesn't connect:** check that the supply is switched on and shows up with `ls /dev/cu.usbmodem*`. The app recognises it by its USB IDs (vendor `0x0416`, product `0x5011`) or a port named `usbmodemNT…`, and only ever opens that port, so other boards are left alone.
 - **The front panel doesn't respond:** the supply locks its panel while it's controlled over USB. Quit KA3005P to use the front panel; if it stays locked, unplug the USB cable.
-- **Notifications don't appear:** turn them on in the Safety tab, then allow KA3005P in **System Settings › Notifications**.
+- **Notifications don't appear:** turn them on in **Settings › Notifications**, then allow KA3005P in **System Settings › Notifications**.
 
 ## Build from source
 

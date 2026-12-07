@@ -197,13 +197,13 @@ struct MenuPanel: View {
             }
             .help("Type a value and press Return")
             HStack(spacing: 3) {
-                ForEach(PSUModel.quickVolts, id: \.self) { v in
+                ForEach(Shared.settings.quickVolts, id: \.self) { v in
                     Button(String(format: "%g V", v)) { m.apply(volts: v) }
                         .disabled(v > m.limits.maxVolts)
                 }
             }
             HStack(spacing: 3) {
-                ForEach(PSUModel.quickAmps, id: \.self) { a in
+                ForEach(Shared.settings.quickAmps, id: \.self) { a in
                     Button(a < 0.5 ? String(format: "%.0f mA", a * 1000) : String(format: "%g A", a)) { m.apply(amps: a) }
                         .disabled(a > m.limits.maxAmps)
                 }

@@ -94,6 +94,7 @@ final class MenuState: ObservableObject {
         var ovp = false, ocp = false, softStart = false, softEnd = false
         var logging = false
         var canExport = false
+        var hasReadings = false
         var demo = false, demoLoad = DemoLoad.board
     }
 
@@ -113,13 +114,13 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging, canExport: m.hasReadings && !m.exporting,
+                 logging: m.logging, canExport: m.hasReadings && !m.exporting, hasReadings: m.hasReadings,
                  demo: m.demo, demoLoad: m.demoLoad)
     }
 }
 
-/// The Supply menu. Switching the output *off* gets the easy shortcut (⌘., the macOS
-/// "cancel" key); switching it on needs ⇧⌘O so it can't happen by a stray keypress.
+/// The Supply menu. Switching the output *off* has a shortcut (⌘., the macOS "cancel" key).
+/// Switching it on has none, so no slip of the finger can power what's connected.
 struct SupplyMenu: View {
     @ObservedObject var menu: MenuState
     private var m: PSUModel { Shared.model }
@@ -127,7 +128,6 @@ struct SupplyMenu: View {
 
     var body: some View {
         Button(m.outputOn ? "Turn Output Off" : "Turn Output On") { m.setOutput(!m.outputOn) }
-            .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(!m.connected)
         Button("Turn Output Off Immediately") { m.setOutput(false, soft: false) }  // skips any soft end
             .keyboardShortcut(".", modifiers: .command)
@@ -185,10 +185,11 @@ struct UpdateMenuItem: View {
     }
 }
 
-/// File menu: export and logging.
+/// File menu: export, logging and clearing the history.
 struct FileMenu: View {
     @ObservedObject var menu: MenuState
     private var m: PSUModel { Shared.model }
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Export Chart History…") { m.exportHistory() }
@@ -196,26 +197,42 @@ struct FileMenu: View {
             .disabled(!menu.snapshot.canExport)
         Button(m.logging ? "Stop Logging" : "Start Logging") { m.logging ? m.stopLogging() : m.startLogging() }
             .keyboardShortcut("l", modifiers: [.command, .option])
+        Button("Show Logs in Finder") {
+            try? FileManager.default.createDirectory(at: PSUModel.logDirectory, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(PSUModel.logDirectory)
+        }
+        Divider()
+        Button("Clear History…") {
+            // Asked for in the main window, over the charts.
+            openWindow(id: "main")
+            Shared.mainChart.prefs.confirmClear = true
+        }
+        .disabled(!menu.snapshot.hasReadings)
     }
 }
 
-/// View menu: the tabs.
+/// View menu: the two side panes, the tools, and the charts.
 struct ViewMenu: View {
     @ObservedObject var menu: MenuState
     @ObservedObject var ui: UIState
-    private var m: PSUModel { Shared.model }
     @Environment(\.openWindow) private var openWindow
 
-    private static let tabs: [(MainTab, String)] = [
-        (.chart, "Chart"), (.sequence, "Sequence"), (.charger, "Charger"),
-        (.memories, "Memories"), (.safety, "Safety"), (.log, "Log & API"),
-    ]
-
     var body: some View {
-        ForEach(Array(Self.tabs.enumerated()), id: \.offset) { i, t in
-            Button(t.1) {
+        Button(ui.showControls ? "Hide Controls" : "Show Controls") {
+            openWindow(id: "main")
+            ui.showControls.toggle()
+        }
+        .keyboardShortcut("s", modifiers: [.command, .control])  // the Mac's Show Sidebar shortcut
+        Button(ui.showInspector ? "Hide Tool Panel" : "Show Tool Panel") {
+            openWindow(id: "main")
+            ui.showInspector.toggle()
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])   // the Mac's Show Inspector shortcut
+        Divider()
+        ForEach(Array(Tool.allCases.enumerated()), id: \.offset) { i, tool in
+            Button(tool.title) {
                 openWindow(id: "main")
-                ui.tab = t.0
+                ui.show(tool)
             }
             .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
         }
@@ -240,9 +257,8 @@ struct ChartMenu: View {
         ForEach(ChartQuantity.allCases) { q in
             Picker("\(q.title) Scale", selection: Binding(get: { prefs.scale(q).mode }, set: { mode in
                 guard mode == .fixed else { return prefs.setMode(mode, for: q) }
-                // The range is asked for in the main window, on the Chart tab.
+                // The range is asked for in the main window.
                 openWindow(id: "main")
-                Shared.ui.tab = .chart
                 prefs.editingScale = q
             })) {
                 Text("From Zero").tag(YScale.Mode.fromZero)
@@ -285,7 +301,8 @@ struct KA3005PApp: App {
         Window("KA3005P", id: "main") {
             ContentView(m: Shared.model, ui: Shared.ui, settings: Shared.settings)
         }
-        .defaultSize(width: 1040, height: 700)
+        .defaultSize(width: 1280, height: 760)
+        .windowToolbarStyle(.unified)
         .commands {
             CommandMenu("Supply") { SupplyMenu(menu: Shared.menuState) }
             CommandGroup(before: .toolbar) { ViewMenu(menu: Shared.menuState, ui: Shared.ui) }

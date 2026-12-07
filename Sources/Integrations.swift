@@ -162,7 +162,7 @@ final class MCPSetupState: ObservableObject {
     @Published var showing: MCPSetup.Target?
 }
 
-/// "AI assistants" in the Log & API tab.
+/// "AI assistants" in Settings › Integrations.
 struct MCPSetupView: View {
     @StateObject private var state = MCPSetupState()
 

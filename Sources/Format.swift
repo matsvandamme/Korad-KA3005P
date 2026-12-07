@@ -52,6 +52,19 @@ enum Fmt {
         return field(x, maxDecimals: min(max(digits - 1 - magnitude, 0), 6))
     }
 
+    /// A list typed as "1.8 3.3 5": spaces or semicolons between the values, each of which may
+    /// use a point or a comma. Nil if a value can't be read, isn't above 0 and at most `limit`,
+    /// or there are none or more than `most`. The result is sorted, without repeats.
+    static func values(_ text: String, limit: Double, most: Int) -> [Double]? {
+        var out: [Double] = []
+        for part in text.split(whereSeparator: { $0 == " " || $0 == ";" || $0 == "\t" }) {
+            guard let v = parse(String(part)), v > 0, v <= limit else { return nil }
+            if !out.contains(v) { out.append(v) }
+        }
+        guard !out.isEmpty, out.count <= most else { return nil }
+        return out.sorted()
+    }
+
     /// Typed input: digits with at most one decimal point or comma ("0,5" and "0.5" are both a
     /// half). No sign, exponent or thousands separators: "1,234.5" is refused, not guessed at.
     static func parse(_ text: String) -> Double? {
