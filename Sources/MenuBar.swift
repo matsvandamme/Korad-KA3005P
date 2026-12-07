@@ -70,7 +70,7 @@ struct MenuPanel: View {
             .font(.system(size: 24, weight: .medium, design: .monospaced))
             .foregroundStyle(Brand.ink)
 
-            let recent = m.chartData(window: 60, points: 120)
+            let recent = m.chartPoints(from: Date().addingTimeInterval(-60), to: nil, slot: 0.5)
             VStack(spacing: 4) {
                 Sparkline(data: recent, value: \.v, color: Brand.accent)
                 Sparkline(data: recent, value: \.i, color: Brand.current)
@@ -193,8 +193,8 @@ struct MenuPanel: View {
 
 /// A bare line chart, no axes, for the menu bar panel.
 struct Sparkline: View {
-    let data: [Sample]
-    let value: KeyPath<Sample, Double>
+    let data: [ChartPoint]
+    let value: KeyPath<ChartPoint, Double>
     let color: Color
 
     var body: some View {

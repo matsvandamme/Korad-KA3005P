@@ -584,7 +584,9 @@ struct ChartTab: View {
         let now = Date()
         let end = view.visibleEnd(now)
         let start = end.addingTimeInterval(-view.span)
-        let data = m.chartData(from: start, to: view.live ? nil : end)
+        // One point per pixel column or so (at least every half second), averaged.
+        let data = m.chartPoints(from: start, to: view.live ? nil : end, slot: view.span / 600)
+        let nearest: (Date) -> Sample? = { [m] in m.sample(near: $0) }
         let axis = TimeAxis(start: start, end: end, live: view.live, now: now)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -607,10 +609,10 @@ struct ChartTab: View {
                 Button("Clear") { m.clearHistory() }
             }
             VStack(alignment: .leading, spacing: 10) {
-                SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, color: Brand.accent, axis: axis, hover: hover, view: view)
-                SeriesChart(title: "Current", unit: "A", data: data, value: \.i, color: Brand.current, axis: axis, hover: hover, view: view)
+                SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, raw: \.v, nearest: nearest, color: Brand.accent, axis: axis, hover: hover, view: view)
+                SeriesChart(title: "Current", unit: "A", data: data, value: \.i, raw: \.i, nearest: nearest, color: Brand.current, axis: axis, hover: hover, view: view)
                 if prefs.showPower {
-                    SeriesChart(title: "Power", unit: "W", data: data, value: \.p, color: Brand.power, axis: axis, hover: hover, view: view)
+                    SeriesChart(title: "Power", unit: "W", data: data, value: \.p, raw: \.p, nearest: nearest, color: Brand.power, axis: axis, hover: hover, view: view)
                 }
             }
             .background(GeometryReader { g in
@@ -700,8 +702,11 @@ struct TimeAxis {
 struct SeriesChart: View {
     let title: String
     let unit: String
-    let data: [Sample]
-    let value: KeyPath<Sample, Double>
+    let data: [ChartPoint]
+    let value: KeyPath<ChartPoint, Double>
+    // The readout and the latest value show the readings themselves, not the averaged line.
+    let raw: KeyPath<Sample, Double>
+    let nearest: (Date) -> Sample?
     let color: Color
     let axis: TimeAxis
     @ObservedObject var hover: ChartHover
@@ -718,21 +723,15 @@ struct SeriesChart: View {
     /// The reading nearest the hovered moment, if the pointer is over a chart.
     private var hovered: Sample? {
         guard let t = hover.time, !data.isEmpty else { return nil }
-        var lo = 0, hi = data.count - 1
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if data[mid].t < t { lo = mid + 1 } else { hi = mid }
-        }
-        if lo > 0, t.timeIntervalSince(data[lo - 1].t) < data[lo].t.timeIntervalSince(t) { lo -= 1 }
-        return data[lo]
+        return nearest(t)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title).font(.caption.weight(.semibold))
-                if let last = data.last {
-                    Text(String(format: "%.3f %@", last[keyPath: value], unit))
+                if !data.isEmpty, let last = nearest(axis.end) {
+                    Text(String(format: "%.3f %@", last[keyPath: raw], unit))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -753,7 +752,7 @@ struct SeriesChart: View {
                                     overflowResolution: .init(x: .fit(to: .plot), y: .fit(to: .plot))) {
                             if hover.chart == title { readout(h) }
                         }
-                    PointMark(x: .value("Time", axis.x(h.t)), y: .value(unit, h[keyPath: value]))
+                    PointMark(x: .value("Time", axis.x(h.t)), y: .value(unit, h[keyPath: raw]))
                         .foregroundStyle(color)
                         .symbolSize(30)
                 }
@@ -829,7 +828,7 @@ extension SeriesChart {
     /// The hover readout: this chart's value first, then the other values, mode and totals.
     func readout(_ s: Sample) -> some View {
         let clock = s.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
-        let mine = s[keyPath: value]
+        let mine = s[keyPath: raw]
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(clock)  (\(TimeAxis.label(Date().timeIntervalSince(s.t))))")
                 .font(.caption2).foregroundStyle(.secondary)

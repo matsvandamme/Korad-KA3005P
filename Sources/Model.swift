@@ -17,6 +17,14 @@ struct Sample {
     var p: Double { v * i }
 }
 
+/// A point on the charts: the average of the readings in one time slot.
+struct ChartPoint {
+    let t: Date
+    let v: Double
+    let i: Double
+    let p: Double
+}
+
 /// Soft limits and automatic cut-offs. Every setpoint path goes through PSUModel.apply,
 /// which enforces maxVolts/maxAmps; the cut-offs are checked on every reading.
 struct Limits: Codable, Equatable {
@@ -644,29 +652,43 @@ final class PSUModel: ObservableObject {
 
     // MARK: History and logging
 
-    /// History for the chart: the last `window` seconds, bucketed to ~`points` samples,
-    /// keeping each bucket's highest-current sample so short spikes stay visible.
+    /// History for the API and MCP server: the last `window` seconds, bucketed to ~`points`
+    /// samples, keeping each bucket's highest-current sample so short spikes stay visible.
     func chartData(window: TimeInterval?, points: Int = 600) -> [Sample] {
         chartData(from: window.map { Date().addingTimeInterval(-$0) }, to: nil, points: points)
     }
 
     var firstSampleTime: Date? { history.first?.t }
 
-    /// Readings between two moments (nil: open-ended), thinned to about `points`. One reading
-    /// either side is included so the line runs to the edges of the view.
-    func chartData(from start: Date?, to end: Date?, points: Int = 600) -> [Sample] {
-        func index(_ t: Date) -> Int {
-            var lo = 0, hi = history.count
-            while lo < hi {
-                let mid = (lo + hi) / 2
-                if history[mid].t < t { lo = mid + 1 } else { hi = mid }
-            }
-            return lo
+    /// Index of the first reading at or after `t`.
+    private func historyIndex(_ t: Date) -> Int {
+        var lo = 0, hi = history.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if history[mid].t < t { lo = mid + 1 } else { hi = mid }
         }
-        let lo = start.map { max(index($0) - 1, 0) } ?? 0
-        let hi = end.map { min(index($0) + 1, history.count) } ?? history.count
-        guard lo < hi else { return [] }
-        let slice = history[lo..<hi]
+        return lo
+    }
+
+    /// Readings from one before `start` to one after `end` (nil: open-ended), so a line drawn
+    /// through them runs to the edges of the view.
+    private func historyRange(from start: Date?, to end: Date?) -> Range<Int> {
+        let lo = start.map { max(historyIndex($0) - 1, 0) } ?? 0
+        let hi = end.map { min(historyIndex($0) + 1, history.count) } ?? history.count
+        return lo < hi ? lo..<hi : 0..<0
+    }
+
+    /// The reading closest to `t`, for the chart's hover readout and latest values.
+    func sample(near t: Date) -> Sample? {
+        guard !history.isEmpty else { return nil }
+        let k = min(historyIndex(t), history.count - 1)
+        if k > 0, t.timeIntervalSince(history[k - 1].t) < history[k].t.timeIntervalSince(t) { return history[k - 1] }
+        return history[k]
+    }
+
+    /// Readings between two moments (nil: open-ended), thinned to about `points`.
+    func chartData(from start: Date?, to end: Date?, points: Int = 600) -> [Sample] {
+        let slice = history[historyRange(from: start, to: end)]
         guard slice.count > points else { return Array(slice) }
         let bucket = Int((Double(slice.count) / Double(points)).rounded(.up))
         var out: [Sample] = []
@@ -677,6 +699,36 @@ final class PSUModel: ObservableObject {
             out.append(slice[i..<end].max { $0.i < $1.i }!)
             i = end
         }
+        return out
+    }
+
+    /// The chart lines: readings averaged per `slot` seconds (at least half a second, which
+    /// smooths the measurement noise). Slots sit on a fixed clock grid, so the same readings
+    /// stay together as the chart scrolls and the line keeps its shape; grouping from the
+    /// first reading in view made it jump on every update. Power is averaged per reading, not
+    /// computed from the averaged volts and amps.
+    func chartPoints(from start: Date?, to end: Date?, slot: TimeInterval) -> [ChartPoint] {
+        let slot = max(slot, 0.5)
+        // A slot either side, so the line still runs to the edges.
+        let r = historyRange(from: start?.addingTimeInterval(-slot), to: end?.addingTimeInterval(slot))
+        guard !r.isEmpty else { return [] }
+        let base = history[r.lowerBound].t.timeIntervalSince1970
+        var out: [ChartPoint] = []
+        var key = -Double.infinity, n = 0.0, st = 0.0, sv = 0.0, si = 0.0, sp = 0.0
+        func flush() {
+            guard n > 0 else { return }
+            out.append(ChartPoint(t: Date(timeIntervalSince1970: base + st / n), v: sv / n, i: si / n, p: sp / n))
+        }
+        for s in history[r] {
+            let t = s.t.timeIntervalSince1970
+            let k = (t / slot).rounded(.down)
+            if k != key {
+                flush()
+                key = k; n = 0; st = 0; sv = 0; si = 0; sp = 0
+            }
+            n += 1; st += t - base; sv += s.v; si += s.i; sp += s.p
+        }
+        flush()
         return out
     }
 
