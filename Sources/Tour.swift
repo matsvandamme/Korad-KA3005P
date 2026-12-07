@@ -77,8 +77,12 @@ enum Tour {
                  text: "Voltage, current and power over time, always in view. Drag or swipe to look back, pinch to zoom, and click Go Live in the toolbar to follow the newest readings again. Hover for exact values. Right-click a chart to set its scale.",
                  tryIt: "Choose a different time range in the toolbar, such as 1 min.",
                  done: { _, ui, b in ui.chartWindow != b.chartWindow }),
-        TourStep(spots: [.toolPanel], tool: .sequence, title: "Tools: sequences",
-                 text: "The panel on the right holds one tool at a time; choose it at the top. You can hide the panel, and the controls on the left, from the toolbar. A sequence runs a list of steps, each with a voltage, current, duration and output state. Add steps by hand or with the ramp generator."),
+        TourStep(spots: [.charts, .toolPanel], tool: .measure, title: "Measuring",
+                 text: "Hold Shift and drag across a chart to measure a stretch of time: the lowest, average and highest voltage, current and power, and the charge and energy delivered. The panel on the right holds one tool at a time, chosen at its top; the Measure tool shows the measurement in full and can keep it as a named range. Option-click a chart to mark a moment.",
+                 tryIt: "Hold Shift and drag across a chart.",
+                 done: { _, _, _ in Shared.mainChart.marks.state.hasSelection }),
+        TourStep(spots: [.toolPanel], tool: .sequence, title: "Sequences",
+                 text: "You can hide the tool panel, and the controls on the left, from the toolbar. A sequence runs a list of steps, each with a voltage, current, duration and output state. Add steps by hand or with the ramp generator."),
         TourStep(spots: [.toolPanel], tool: .charger, title: "Battery charger",
                  text: "Charges Li-ion/LiPo, LiFePO4 and lead-acid batteries. Enter the capacity and a charge rate; the currents and time limit are calculated. Read the checklist in the panel before the first charge."),
         TourStep(spots: [.toolPanel], tool: .safety, title: "Limits and cut-offs",
@@ -156,6 +160,8 @@ struct SpotlightShape: Shape {
 struct TourOverlay: View {
     @ObservedObject var m: PSUModel
     @ObservedObject var ui: UIState
+    /// For the measuring step's "Try it", which is done once something is selected.
+    @ObservedObject private var measure = Shared.mainChart.marks.state
     let anchors: [TourSpot: Anchor<CGRect>]
     @Environment(\.openWindow) private var openWindow
 

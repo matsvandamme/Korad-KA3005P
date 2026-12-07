@@ -84,6 +84,24 @@ enum DebugInput {
             window.undoManager?.redo()
         case "clear":
             Shared.model.clearHistory()  // what the Clear… button does once confirmed
+        case "measure":
+            Shared.mainChart.marks.state.dragSelects = body["on"] as? Bool ?? true  // the toolbar's Measure tool
+        case "picture":
+            // What Copy Charts as Image would put on the Clipboard, written to a file instead
+            // (a test mustn't replace what the person at the Mac has copied).
+            guard let path = body["path"] as? String, let picture = ChartCopy.picture(Shared.mainChart) else { return ["error": "No picture"] }
+            try? picture.png.write(to: URL(fileURLWithPath: path))
+            extra["picture"] = [picture.size.width, picture.size.height]
+        case "report":
+            // What Copy Measurement would put on the Clipboard.
+            extra["report"] = Shared.mainChart.marks.stats.map { MeasureText.report($0) } ?? ""
+        case "jump":
+            Shared.mainChart.jump(to: Date().timeIntervalSince1970 - number("ago"))
+        case "selectall":
+            // What Edit › Select All does while the charts have the focus.
+            extra["performed"] = window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil) ?? false
+        case "state":
+            extra["responds_to_copy"] = window.firstResponder?.responds(to: #selector(NSText.copy(_:))) ?? false
         default:
             return ["error": "Unknown input type \(type)"]
         }
@@ -98,7 +116,19 @@ enum DebugInput {
             "scales": scene.prefs.scales.map { $0.mode.rawValue },
             "undo": Shared.model.undoManager.map { "\($0.canUndo ? $0.undoMenuItemTitle : "nothing to undo") / \($0.canRedo ? $0.redoMenuItemTitle : "nothing to redo")" } ?? "no undo manager",
             "window_undo": window.undoManager.map { $0 === Shared.model.undoManager ? "same" : "different" } ?? "none",
+            "markers": scene.marks.notes.markers.map { "\($0.name) @ \(String(format: "%.1f", Date().timeIntervalSince1970 - $0.time)) s ago" },
+            "ranges": scene.marks.notes.ranges.map { "\($0.name): \(String(format: "%.1f", $0.end - $0.start)) s" },
+            "measure_tool": scene.marks.state.dragSelects,
         ]
+        if let s = scene.marks.selection {
+            let now = Date().timeIntervalSince1970
+            out["selection"] = ["from_ago": now - s.lowerBound, "to_ago": now - s.upperBound, "width": s.upperBound - s.lowerBound]
+        }
+        if let s = scene.marks.stats {
+            out["measured"] = ["duration": s.duration, "count": s.count, "gaps": s.gaps,
+                               "volts": [s.volts.min, s.volts.mean, s.volts.max], "amps": [s.amps.min, s.amps.mean, s.amps.max],
+                               "watts": [s.watts.min, s.watts.mean, s.watts.max], "ah": s.ampHours, "wh": s.wattHours]
+        }
         out.merge(extra) { a, _ in a }
         return out
     }

@@ -29,13 +29,17 @@ final class PlotView: NSView, AXChart {
     var strong = false
     private(set) var data = ChartFrame() { didSet { update() } }
     private var watch: AnyCancellable?
+    private var marksWatch: AnyCancellable?
     private weak var followed: ChartScene?
 
     /// Draws each frame the scene works out, without any SwiftUI view being redrawn for it.
     func follow(_ scene: ChartScene) {
         guard followed !== scene else { return update() }
         followed = scene
+        scene.plotViews.add(self)
         watch = scene.$frame.sink { [weak self] in self?.data = $0 }
+        // The selection and the markers change without a new frame (a drag over a still picture).
+        marksWatch = scene.marks.changed.sink { [weak self] in self?.updateMarks() }
     }
 
     private let gridLayer = CAShapeLayer()   // horizontal lines
@@ -46,6 +50,11 @@ final class PlotView: NSView, AXChart {
     private let limitLayer = CAShapeLayer()  // shading where the supply was limiting the current
     private let eventLayer = CAShapeLayer()
     private let cutOffLayer = CAShapeLayer()
+    private let selectionLayer = CAShapeLayer()      // the stretch being measured
+    private let selectionEdgeLayer = CAShapeLayer()
+    private let rangeLayer = CAShapeLayer()          // saved ranges: a bar along the bottom
+    private let markerLayer = CAShapeLayer()
+    private var tagLayers: [CALayer] = []            // the measurement, and the names of markers and ranges
     private var symbolLayers: [CALayer] = []
     private var textLayers: [CATextLayer] = []
 
@@ -53,7 +62,7 @@ final class PlotView: NSView, AXChart {
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        for shape in [gridLayer, timeLayer, traceLayer, dotLayer, eventLayer, cutOffLayer] {
+        for shape in [gridLayer, timeLayer, traceLayer, dotLayer, eventLayer, cutOffLayer, selectionEdgeLayer, markerLayer] {
             shape.fillColor = nil
             shape.lineWidth = 1
         }
@@ -63,7 +72,9 @@ final class PlotView: NSView, AXChart {
         layer?.addSublayer(gridLayer)
         layer?.addSublayer(timeLayer)
         layer?.addSublayer(clipLayer)
-        for inside in [limitLayer, eventLayer, cutOffLayer, traceLayer, dotLayer] { clipLayer.addSublayer(inside) }
+        for inside in [limitLayer, selectionLayer, eventLayer, cutOffLayer, traceLayer, dotLayer, rangeLayer, markerLayer, selectionEdgeLayer] {
+            clipLayer.addSublayer(inside)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -93,6 +104,9 @@ final class PlotView: NSView, AXChart {
 
     private static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
     private static var labelSizes: [String: CGSize] = [:]
+    private static let lineHeight = ceil(NSAttributedString(string: "0", attributes: [.font: labelFont]).size().height)
+    /// How much of a plot's top the measurement of a selection covers.
+    static var badgeHeight: CGFloat { 2 * lineHeight + 12 }
 
     private enum Anchor { case leading, top, topLeading, topTrailing }
 
@@ -159,19 +173,26 @@ final class PlotView: NSView, AXChart {
         // Vertical grid lines with the time under them. The first and last labels are tucked
         // inwards so they stay inside the plot.
         let vertical = CGMutablePath()
-        for mark in data.marks {
+        var labelsEnd = -CGFloat.infinity
+        for mark in data.marks.sorted() {  // left to right (live marks count back from now)
             let x = l.x(mark).rounded() + 0.5
             guard x >= plot.minX - 1, x <= plot.maxX + 1 else { continue }
             vertical.move(to: CGPoint(x: x, y: plot.minY))
             vertical.addLine(to: CGPoint(x: x, y: plot.maxY + 4))
             let text = data.time.label(mark)
+            let made: Label
             if x > plot.maxX - 24 {
-                labels.append(label(text, at: CGPoint(x: x - 3, y: plot.maxY + 4), .topTrailing))
+                made = label(text, at: CGPoint(x: x - 3, y: plot.maxY + 4), .topTrailing)
             } else if x < plot.minX + 24 {
-                labels.append(label(text, at: CGPoint(x: x + 3, y: plot.maxY + 4), .topLeading))
+                made = label(text, at: CGPoint(x: x + 3, y: plot.maxY + 4), .topLeading)
             } else {
-                labels.append(label(text, at: CGPoint(x: x, y: plot.maxY + 4), .top))
+                made = label(text, at: CGPoint(x: x, y: plot.maxY + 4), .top)
             }
+            // In a narrow plot a label tucked in at the edge can run into its neighbour: the
+            // line stays, the label is left out.
+            guard made.frame.minX >= labelsEnd + 4 else { continue }
+            labelsEnd = made.frame.maxX
+            labels.append(made)
         }
         timeLayer.path = vertical
         timeLayer.strokeColor = colors.grid
@@ -217,6 +238,157 @@ final class PlotView: NSView, AXChart {
 
         updateEvents(l, clip: clip, colors.event, colors.cutOff)
         updateLabels(labels, color: colors.text)
+        updateMarks()
+    }
+
+    // MARK: The selection, saved ranges and markers
+
+    private struct Tag {
+        let lines: [String]
+        var frame: CGRect
+        let border: CGColor
+    }
+
+    private func tag(_ lines: [String], border: CGColor) -> Tag {
+        let width = lines.map { label($0, at: .zero, .topLeading).frame.width }.max() ?? 0
+        return Tag(lines: lines, frame: CGRect(x: 0, y: 0, width: width + 10, height: CGFloat(lines.count) * Self.lineHeight + 6), border: border)
+    }
+
+    /// What was measured in the selection, as this chart shows it: the duration, charge or
+    /// energy (whichever belongs to the chart's quantity), then the lowest, average and highest.
+    private func measurement(_ stats: RangeStats?) -> [String] {
+        guard let s = stats else { return ["No readings"] }
+        let q = quantity.quantity
+        let (head, of): (String, QuantityStats)
+        switch quantity {
+        case .volts: (head, of) = (Fmt.duration(s.duration), s.volts)
+        case .amps: (head, of) = (Fmt.value(s.ampHours, .ampHours), s.amps)
+        case .watts: (head, of) = (Fmt.value(s.wattHours, .wattHours), s.watts)
+        }
+        return [head, "min \(Fmt.value(of.min, q, unit: false))   avg \(Fmt.value(of.mean, q, unit: false))   max \(Fmt.value(of.max, q))"]
+    }
+
+    private func updateMarks() {
+        guard bounds.width > 1, bounds.height > 1, let marks = followed?.marks else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        let l = PlotLayout(size: bounds.size, frame: data, quantity: quantity)
+        let clip = l.plot.insetBy(dx: 0, dy: -3)
+        let top: CGFloat = 3, bottom = clip.height - 3  // the plot's own edges inside the clip layer
+        func x(_ time: Double) -> CGFloat { l.x(time) - clip.minX }
+        var colors = (accent: CGColor.clear, note: CGColor.clear, card: CGColor.clear, text: CGColor.clear, faint: CGColor.clear)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            colors.accent = NSColor(Brand.accent).cgColor
+            colors.note = NSColor.systemPurple.cgColor
+            colors.card = NSColor(Brand.card).withAlphaComponent(0.94).cgColor
+            colors.text = NSColor.labelColor.cgColor
+            colors.faint = NSColor.secondaryLabelColor.cgColor
+        }
+        var tags: [Tag] = []
+
+        // The selection: a band with an edge either side, and what was measured at its top.
+        let band = CGMutablePath(), edges = CGMutablePath()
+        if let s = marks.selection {
+            let x0 = x(s.lowerBound), x1 = x(s.upperBound)
+            if x1 >= 0, x0 <= clip.width {
+                band.addRect(CGRect(x: x0, y: 0, width: max(x1 - x0, 1), height: clip.height))
+                for edge in [x0, x1] {
+                    edges.move(to: CGPoint(x: edge.rounded() + 0.5, y: 0))
+                    edges.addLine(to: CGPoint(x: edge.rounded() + 0.5, y: clip.height))
+                }
+                var t = tag(measurement(marks.stats), border: colors.accent.copy(alpha: 0.6) ?? colors.accent)
+                // Over the middle of the part in view, kept inside the plot.
+                let middle = (max(x0, 0) + min(x1, clip.width)) / 2
+                t.frame.origin = CGPoint(x: max(min(middle - t.frame.width / 2, clip.width - t.frame.width - 2), 2), y: top + 3)
+                tags.append(t)
+            }
+        }
+        selectionLayer.path = band
+        selectionLayer.fillColor = colors.accent.copy(alpha: strong ? 0.26 : 0.13)
+        selectionLayer.strokeColor = nil
+        selectionEdgeLayer.path = edges
+        selectionEdgeLayer.strokeColor = colors.accent
+
+        // Saved ranges: a bar along the bottom. Markers: a line. Their names are on the voltage
+        // chart (the top one), in one row above the bar; a name that would run into the one
+        // before it is left out.
+        let bars = CGMutablePath(), lines = CGMutablePath()
+        var names: [(x: CGFloat, text: String)] = []
+        for range in marks.notes.ranges {
+            let x0 = max(x(range.start), 0), x1 = min(x(range.end), clip.width)
+            guard x1 >= 0, x0 <= clip.width, x1 >= x0 else { continue }
+            bars.addRect(CGRect(x: x0, y: bottom - 3, width: max(x1 - x0, 2), height: 3))
+            names.append((x0 + 2, range.name))
+        }
+        for marker in marks.notes.markers {
+            let mx = x(marker.time).rounded() + 0.5
+            guard mx >= 0, mx <= clip.width else { continue }
+            lines.move(to: CGPoint(x: mx, y: 0))
+            lines.addLine(to: CGPoint(x: mx, y: clip.height))
+            names.append((mx + 3, marker.name))
+        }
+        rangeLayer.path = bars
+        rangeLayer.fillColor = colors.note.copy(alpha: 0.75)
+        rangeLayer.strokeColor = nil
+        markerLayer.path = lines
+        markerLayer.strokeColor = colors.note
+        if quantity == .volts {
+            var free = -CGFloat.infinity
+            for name in names.sorted(by: { $0.x < $1.x }) where !name.text.isEmpty {
+                var t = tag([name.text], border: colors.note.copy(alpha: 0.6) ?? colors.note)
+                guard name.x >= free, name.x + t.frame.width <= clip.width else { continue }
+                t.frame.origin = CGPoint(x: name.x, y: bottom - 6 - t.frame.height)
+                free = t.frame.maxX + 4
+                tags.append(t)
+            }
+        }
+        show(tags, card: colors.card, text: colors.text, faint: colors.faint)
+    }
+
+    private func show(_ tags: [Tag], card: CGColor, text: CGColor, faint: CGColor) {
+        let scale = window?.backingScaleFactor ?? 2
+        while tagLayers.count < tags.count {
+            let layer = CALayer()
+            layer.cornerRadius = 4
+            layer.borderWidth = 1
+            layer.zPosition = 10  // over the trace and the event symbols
+            clipLayer.addSublayer(layer)
+            tagLayers.append(layer)
+        }
+        for (k, layer) in tagLayers.enumerated() {
+            guard k < tags.count else {
+                layer.isHidden = true
+                continue
+            }
+            let tag = tags[k]
+            layer.isHidden = false
+            layer.frame = CGRect(x: tag.frame.minX.rounded(), y: tag.frame.minY.rounded(), width: tag.frame.width, height: tag.frame.height)
+            layer.backgroundColor = card
+            layer.borderColor = tag.border
+            var texts = (layer.sublayers ?? []).compactMap { $0 as? CATextLayer }
+            while texts.count < tag.lines.count {
+                let line = CATextLayer()
+                line.font = Self.labelFont
+                line.fontSize = Self.labelFont.pointSize
+                line.alignmentMode = .left
+                layer.addSublayer(line)
+                texts.append(line)
+            }
+            for (n, line) in texts.enumerated() {
+                guard n < tag.lines.count else {
+                    line.isHidden = true
+                    continue
+                }
+                if line.string as? String != tag.lines[n] { line.string = tag.lines[n] }
+                line.frame = CGRect(x: 5, y: 3 + CGFloat(n) * Self.lineHeight, width: tag.frame.width - 10, height: Self.lineHeight)
+                // The first line of a measurement stands out; a name is a single line.
+                line.foregroundColor = n == 0 ? text : faint
+                line.contentsScale = scale
+                line.isHidden = false
+            }
+        }
     }
 
     /// Output on and off, and cut-offs: a hairline on every chart, with a symbol at its top on

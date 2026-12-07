@@ -52,6 +52,16 @@ enum Fmt {
         return field(x, maxDecimals: min(max(digits - 1 - magnitude, 0), 6))
     }
 
+    /// A measured length of time: "0.6 s", "12.4 s", "2 min 5 s", "1 h 12 min".
+    static func duration(_ seconds: Double) -> String {
+        let s = max(seconds, 0)
+        if s < 59.95 { return String(format: "%.1f s", s) }
+        let whole = Int(s.rounded())
+        if whole < 3600 { return whole % 60 == 0 ? "\(whole / 60) min" : "\(whole / 60) min \(whole % 60) s" }
+        let minutes = Int((s / 60).rounded())
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+
     /// A list typed as "1.8 3.3 5": spaces or semicolons between the values, each of which may
     /// use a point or a comma. Nil if a value can't be read, isn't above 0 and at most `limit`,
     /// or there are none or more than `most`. The result is sorted, without repeats.

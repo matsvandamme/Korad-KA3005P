@@ -23,7 +23,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" alt="The KA3005P app: readouts and controls on the left, live voltage, current and power charts in the middle, and the Sequence tool in the panel on the right. Shown in demo mode, with a simulated circuit board that keeps hitting the current limit.">
+  <img src="docs/screenshot-light.png" alt="The KA3005P app: readouts and controls on the left, live voltage, current and power charts in the middle, and the Measure tool in the panel on the right, with a stretch of the charts selected and measured, and a marker. Shown in demo mode, with a simulated circuit board that keeps hitting the current limit.">
 </picture>
 
 > [!WARNING]
@@ -46,6 +46,7 @@ It was developed and tested on a unit with firmware **V2.0** (the app shows the 
 | **Control** | Live readouts, setpoints, quick voltages and currents, M1–M5 memories with an editor, OVP/OCP |
 | **Gentle switching** | Soft start and soft end: the voltage ramps up or down over 0.2–60 s |
 | **Automation** | Step sequences with a ramp generator, CSV logging, live V/I/P charts |
+| **Measuring** | Drag across a chart for the min, average and max voltage, current and power of a stretch, with its charge and energy. Named ranges and markers, Jump to Time, and copying the values or the charts as a picture |
 | **Battery charging** | CC/CV for Li-ion/LiPo, LiFePO4 and lead-acid, sized from the capacity |
 | **Safety** | Soft limits that nothing can exceed, and cut-offs on time, over-current, Ah and Wh |
 | **Menu bar** | Live readout with a ⚠︎ while current-limiting, charge and sequence progress, and a panel with a mini chart, setpoints, quick buttons and memories |
@@ -90,12 +91,23 @@ The controls are on the left, the charts in the middle, and one tool at a time i
 | Part | What it does |
 |---|---|
 | **Charts** | Voltage, current and power. Drag or swipe to look back (24 h of history, kept across restarts), pinch or ⌘-scroll to zoom, **Go Live** (or End, or double-click) to follow again; hover for exact values. Output on/off, current limiting, cut-offs and breaks in the readings are marked. Right-click a chart to set its vertical scale: from zero, fit to data, or a fixed range |
+| **Measure** | What was measured in the stretch you selected on the charts, the ranges you saved and your markers (see below) |
 | **Sequence** | A list of steps (volts, amps, seconds, output on/off), filled by hand or by the ramp generator. Optional loop and "output off at end" |
 | **Charger** | CC/CV battery charging. Enter the capacity in mAh and pick a rate, and the charge current, end current and time limit are filled in (see below) |
 | **Memories** | What's stored in M1–M5, and editing them. Every save is read back to check it |
 | **Safety** | Soft max voltage and current, which nothing in the app, API or MCP can exceed, and cut-offs that switch the output off after a timer, on sustained over-current, or at an Ah or Wh total. Changes take effect together when you click **Apply Changes** (or press Return in a field) |
 
-**Sequence**, **Charger**, **Memories** and **Safety** are the tools in the panel on the right; choose one at the top of the panel or with ⌥⌘1 to ⌥⌘4.
+**Measure**, **Sequence**, **Charger**, **Memories** and **Safety** are the tools in the panel on the right; choose one at the top of the panel or with ⌥⌘1 to ⌥⌘5.
+
+### Measuring
+
+- **A stretch of time:** hold Shift and drag across a chart, or click **Measure** (the ruler) in the toolbar and drag. Each chart shows the lowest, average and highest value in the stretch; the voltage chart adds how long it is, the current chart the charge (Ah) and the power chart the energy (Wh). The Measure tool has the full table, with peak-to-peak. Drag an edge to adjust, press Esc to let go. The figures come from the exact readings, with averages weighted by time; a break in the readings is said and not counted.
+- **Ranges:** **Save as Range** keeps a selection under a name, marked along the bottom of the charts.
+- **Markers:** Option-click a chart, or **Add Marker** (the flag, ⇧⌘M), to name a moment. The Measure tool lists the readings at each marker and the time between them.
+- **Getting around:** **Zoom to Selection**, **Jump to Selection** (⌘J) and **Jump to Time…** (⇧⌘J) are in the **Timeline** menu, with everything else the pointer can do on a chart.
+- **Copying:** **Edit › Copy Measurement** copies the values as a table that pastes into a spreadsheet; **Copy Charts as Image** copies a picture of the charts with the date and times they span.
+
+Markers and ranges are saved with the chart history, and go with it after 24 hours or when you clear it.
 
 **Logging and export** are in the **File** menu: CSV logging to `~/Library/Application Support/KA3005P/logs` (the toolbar shows **Logging** while it runs), **Export Chart History…** and **Clear History…**.
 
@@ -123,9 +135,14 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 | ⌘. | Output off (at once, skipping soft end) |
 | ⌘Z | Undo a setpoint change |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
-| ⌥⌘1 … ⌥⌘4 | Show Sequence, Charger, Memories or Safety |
+| ⌥⌘1 … ⌥⌘5 | Show Measure, Sequence, Charger, Memories or Safety |
 | ⌃⌘S / ⌥⌘I | Show or hide the controls / the tool panel |
 | ← / → / End | Look back / forward in the charts / go back to live |
+| ⌘+ / ⌘− | Zoom the charts in / out |
+| Shift-drag / Esc | Measure a stretch of a chart / let go of it |
+| ⌘J / ⇧⌘J | Jump to the selection / to a time |
+| Option-click / ⇧⌘M | Add a marker |
+| ⌘C | With the charts in focus: copy the measurement, or the charts as a picture |
 | ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
 | ⌘, / ⌘? | Settings / KA3005P Help |
 

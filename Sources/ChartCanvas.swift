@@ -111,11 +111,13 @@ private struct CursorMarks: View {
                 .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 Circle().fill(quantity.color).frame(width: 7, height: 7).position(x: x, y: y)
                 if hover.chart == quantity {
-                    // Beside the line, on whichever side has room.
+                    // Beside the line, on whichever side has room; under the measurement of a
+                    // selection, if one is in view.
                     let left = x + 12 + Self.cardWidth <= l.plot.maxX ? x + 12 : max(x - 12 - Self.cardWidth, l.plot.minX)
+                    let measured = scene.marks.selection.map { $0.upperBound >= l.frame.start && $0.lowerBound <= l.frame.end } ?? false
                     Readout(sample: sample, quantity: quantity)
                         .frame(width: Self.cardWidth, alignment: .leading)
-                        .offset(x: left, y: l.plot.minY + 4)
+                        .offset(x: left, y: l.plot.minY + 4 + (measured ? PlotView.badgeHeight : 0))
                 }
             }
         }

@@ -35,7 +35,7 @@ enum Manual {
             1. Connect the KA3005P to your Mac with its USB cable and switch it on. No driver is needed.
             2. Open KA3005P. It finds the supply and connects by itself; the supply's name appears in the toolbar, at the top left, with a green dot.
 
-            **The window.** The controls are on the left, the charts in the middle, and one tool at a time in the panel on the right: **Sequence**, **Charger**, **Memories** or **Safety**, chosen at the top of the panel. The two buttons at the ends of the toolbar hide and show the controls and the tool panel; the charts are always there. Messages from the app appear in a line under the charts.
+            **The window.** The controls are on the left, the charts in the middle, and one tool at a time in the panel on the right: **Measure**, **Sequence**, **Charger**, **Memories** or **Safety**, chosen at the top of the panel. The two buttons at the ends of the toolbar hide and show the controls and the tool panel; the charts are always there. Messages from the app appear in a line under the charts.
 
             The app connects whenever the supply is plugged in, and reconnects by itself if the USB link drops. It only opens a port that belongs to a KA3005P, so other USB devices are left alone.
 
@@ -81,7 +81,7 @@ enum Manual {
         ManualTopic(id: "sequence", title: "Sequences", symbol: "list.number", body: """
             A sequence is a list of steps, each with a voltage, current, duration and output state.
 
-            1. Show **Sequence** in the tool panel (⌥⌘1).
+            1. Show **Sequence** in the tool panel (⌥⌘2).
             2. Click **Add Step** for each step, or use the ramp generator to add one step per voltage.
             3. Choose **Loop** and **Output off at end** if needed.
             4. Click **Run Sequence**.
@@ -91,7 +91,7 @@ enum Manual {
         ManualTopic(id: "charger", title: "Battery charger", symbol: "battery.75percent", body: """
             The charger uses constant current, then constant voltage, and stops when the current falls below the end current. It supports Li-ion/LiPo, LiFePO4 and lead-acid, 1–12 cells in series.
 
-            1. Show **Charger** in the tool panel (⌥⌘2) and choose the chemistry and number of cells.
+            1. Show **Charger** in the tool panel (⌥⌘3) and choose the chemistry and number of cells.
             2. Enter the capacity in mAh and choose a charge rate. The charge current, end current and time limit are filled in; check them against the battery's datasheet.
             3. Read the checklist in the panel, connect the battery with the output off, and click **Start Charging**.
 
@@ -117,10 +117,11 @@ enum Manual {
             The charts show voltage, current and power, and are always in view. The toolbar has the time range (1 min to 2 h), **Go Live** and **Zoom to Fit**. While the charts are **live**, the right edge is now and new readings scroll in; the marks count back from now.
 
             - **Look back:** drag a chart to the right, swipe on a trackpad (or Shift-scroll), or press ←. The view stops following and the marks show clock times. → moves forward again.
-            - **Zoom:** pinch, or ⌘-scroll, around the pointer. 1 min, 5 min, 30 min and 2 h set the width; **Fit** shows everything recorded so far.
+            - **Zoom:** pinch, or ⌘-scroll, around the pointer, or press ⌘+ and ⌘−. 1 min, 5 min, 30 min and 2 h set the width; **Zoom to Fit** shows everything recorded so far.
             - **Back to live:** click **Go Live**, press End, or double-click a chart.
             - **Details:** hover over a chart for the time, values, mode and totals at that moment.
-            - **Keys:** ←, → and End work while the charts have the focus. Click a chart first if they don't respond (after typing in a field, for example).
+            - **Keys:** ←, → and End work while the charts have the focus. Click a chart first if they don't respond (after typing in a field, for example). The **Timeline** menu has the same commands, and everything else you can do on a chart with the pointer.
+            - **Measure:** see Measuring on the charts.
 
             **What the charts mark:**
 
@@ -138,6 +139,32 @@ enum Manual {
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L). While a log is being written, **Logging** shows in the toolbar; click it to stop. Files are saved in ~/Library/Application Support/KA3005P/logs (**File › Show Logs in Finder**).
 
             To save the chart history, choose **File › Export Chart History…** (⇧⌘E). The export has the same columns as a log: time, elapsed seconds, the setpoints, volts, amps, watts, mode, and the Ah and Wh totals.
+            """),
+        ManualTopic(id: "measure", title: "Measuring on the charts", symbol: "ruler", body: """
+            **To measure a stretch of time**, hold Shift and drag across a chart. Or click **Measure** (the ruler) in the toolbar; a plain drag then selects, until you click it again. The stretch is shaded on every chart, and each chart shows the lowest, average and highest value in it. The voltage chart also shows how long it is, the current chart the charge (Ah) and the power chart the energy (Wh) delivered in it.
+
+            The charts stop following the newest readings when you start to select, so what you measure doesn't move. Click **Go Live** to follow again; the selection stays where it is.
+
+            - **Adjust:** drag either edge of the selection.
+            - **Everything in view:** **Timeline › Measure Visible Range**, or ⌘A while the charts have the focus.
+            - **Let go of it:** press Esc, or choose **Timeline › Clear Selection**.
+            - **Look closer:** **Zoom to Selection** makes it fill the charts; **Jump to Selection** (⌘J) brings it back into view.
+
+            The **Measure** tool in the panel on the right (⌥⌘1) shows the measurement in full: the times, the duration, and the lowest, average, highest and peak-to-peak voltage, current and power, with the charge and energy. Averages are weighted by time, and every figure comes from the exact readings, not from the smoothed lines. Where the stretch includes a break in the readings, the panel says so, and the time without readings isn't counted.
+
+            **Ranges.** Click **Save as Range** to keep a selection. It gets a name you can change, is marked along the bottom of the charts, and stays in the list in the Measure tool. There, the buttons beside a range select it again and show it, copy its measurement, or delete it.
+
+            **Markers.** A marker names a moment. Option-click a chart to put one there, or click **Add Marker** (the flag) in the toolbar or press ⇧⌘M to mark the moment under the pointer; if the pointer isn't over a chart, that's the right edge of the charts, which is now while they follow the readings. The Measure tool lists the markers with the readings at each and the time since the one before. To delete a marker, right-click it on a chart or use the list.
+
+            Markers and ranges are saved with the chart history and go when it does: after 24 hours, or with **File › Clear History…**. Adding and deleting them can be undone (⌘Z).
+
+            **Jump to Time…** (⇧⌘J in the **Timeline** menu) puts a date and time you type in the middle of the charts.
+
+            **Copying.**
+
+            - **Edit › Copy Measurement** copies the measurement as text, in columns that paste into a spreadsheet.
+            - **Edit › Copy Charts as Image** copies the charts as a picture, with the selection and markers, and the date and times they span written underneath.
+            - While the charts have the focus, ⌘C copies the measurement if a stretch is selected, and otherwise the picture.
             """),
         ManualTopic(id: "menubar", title: "Menu bar", symbol: "menubar.rectangle", body: """
             While the output is on, the menu bar shows the voltage and current. You can choose watts, volts or an icon instead in Settings.
@@ -170,10 +197,16 @@ enum Manual {
             - Right-click the menu bar item — the same, from any app
             - ⌘Z — Undo a voltage or current setpoint
             - ⌘1 to ⌘5 — Recall memory M1 to M5
-            - ⌥⌘1 to ⌥⌘4 — Show Sequence, Charger, Memories or Safety in the tool panel
+            - ⌥⌘1 to ⌥⌘5 — Show Measure, Sequence, Charger, Memories or Safety in the tool panel
             - ⌃⌘S and ⌥⌘I — Show or hide the controls and the tool panel
             - ← and → — Look back and forward in the charts (click a chart first)
             - End — Go back to live in the charts
+            - ⌘+ and ⌘− — Zoom the charts in and out
+            - Shift-drag — Measure a stretch of a chart; Esc lets go of it
+            - ⌘A — Measure everything in view (click a chart first)
+            - ⌘J and ⇧⌘J — Jump to the selection, or to a time you type
+            - Option-click and ⇧⌘M — Add a marker
+            - ⌘C — Copy the measurement, or the charts as a picture (click a chart first)
             - ⇧⌘E — Export chart history
             - ⌥⌘L — Start or stop logging
             - ⌘, — Settings

@@ -159,6 +159,8 @@ final class PSUModel: ObservableObject {
     @Published var lastTrip: String?
     /// The main window's undo manager, for undoing setpoint changes (Edit › Undo).
     weak var undoManager: UndoManager?
+    /// Called when the chart history is cleared: the markers and ranges on it go too.
+    var onHistoryCleared: (() -> Void)?
 
     /// What the app has to tell you: a warning or a refusal, or word that something was done.
     /// Shown in the status line under the charts.
@@ -840,6 +842,7 @@ final class PSUModel: ObservableObject {
 
     func clearHistory() {
         store.removeAll()
+        onHistoryCleared?()
         // In demo mode only the simulated readings on screen are cleared, not what's saved.
         if savesHistoryNow { historyWriter?.removeAll() }
         publishReadings()

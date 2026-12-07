@@ -6,12 +6,13 @@ import SwiftUI
 
 /// What the panel on the right can show.
 enum Tool: String, CaseIterable, Identifiable {
-    case sequence, charger, memories, safety
+    case measure, sequence, charger, memories, safety
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .measure: return "Measure"
         case .sequence: return "Sequence"
         case .charger: return "Charger"
         case .memories: return "Memories"
@@ -67,6 +68,7 @@ struct ContentView: View {
         .onAppear {
             Shared.openWindow = openWindow
             m.undoManager = undoManager
+            Shared.mainChart.marks.undoManager = undoManager
             // KA3005P_TOUR_STEP=n opens the tour at step n (screenshots, testing).
             if let n = ProcessInfo.processInfo.environment["KA3005P_TOUR_STEP"].flatMap(Int.init) {
                 ui.go(n)
@@ -74,7 +76,10 @@ struct ContentView: View {
                 ui.startTour()
             }
         }
-        .onChange(of: undoManager) { _, new in m.undoManager = new }
+        .onChange(of: undoManager) { _, new in
+            m.undoManager = new
+            Shared.mainChart.marks.undoManager = new
+        }
         // The safety notice comes first; the tour follows once it's accepted.
         .sheet(isPresented: Binding(get: { !settings.noticeAccepted || ui.showNotice },
                                     set: { if !$0 { ui.showNotice = false } })) {
@@ -113,6 +118,7 @@ struct MainToolbar: ToolbarContent {
         ToolbarItemGroup(placement: .principal) {
             RangePicker(scene: scene, view: scene.view, ui: ui)
             LiveButtons(scene: scene, view: scene.view)
+            MeasureButtons(scene: scene, state: scene.marks.state, menu: Shared.menuState)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             LoggingItem(m: m)
@@ -136,7 +142,7 @@ private struct ToolPanelToggle: View {
 
     var body: some View {
         Button { ui.showInspector.toggle() } label: { Label("Tools", systemImage: "sidebar.trailing") }
-            .help(ui.showInspector ? "Hide the tool panel" : "Show the tool panel: Sequence, Charger, Memories, Safety")
+            .help(ui.showInspector ? "Hide the tool panel" : "Show the tool panel: Measure, Sequence, Charger, Memories, Safety")
     }
 }
 
@@ -205,6 +211,22 @@ private struct LiveButtons: View {
     }
 }
 
+/// The Measure tool and Add Marker.
+private struct MeasureButtons: View {
+    let scene: ChartScene
+    @ObservedObject var state: MeasureState
+    @ObservedObject var menu: MenuState
+
+    var body: some View {
+        Toggle(isOn: $state.dragSelects) { Label("Measure", systemImage: "ruler") }
+            .help(state.dragSelects ? "Dragging on a chart selects a stretch to measure. Click to go back to dragging through time."
+                                    : "Measure: drag on a chart to select a stretch, instead of moving through time (or hold Shift and drag)")
+        Button { scene.addMarker() } label: { Label("Add Marker", systemImage: "flag") }
+            .disabled(!menu.snapshot.hasReadings)
+            .help("Mark this moment on the charts (Option-click a chart to mark another)")
+    }
+}
+
 /// Shown while a log is being written; click to stop.
 private struct LoggingItem: View {
     @ObservedObject var m: PSUModel
@@ -254,6 +276,7 @@ struct ToolPanel: View {
             Divider()
             Group {
                 switch ui.tool {
+                case .measure: MeasurePanel(scene: Shared.mainChart, marks: Shared.mainChart.marks)
                 case .sequence: SequenceTab(m: m).padding(12)
                 case .charger: ChargerTab(m: m, readings: readings)
                 // The others scroll by themselves (a form, or a list of steps); this one is a

@@ -103,6 +103,8 @@ final class ChartPrefs: ObservableObject {
     @Published var confirmClear = false
     /// The chart whose fixed range is being edited.
     @Published var editingScale: ChartQuantity?
+    /// Timeline › Jump to Time… was chosen.
+    @Published var askJump = false
 
     private static func loadScales() -> [YScale] {
         let saved = Prefs.store.data(forKey: "chartScales").flatMap { try? JSONDecoder().decode([YScale].self, from: $0) } ?? []
@@ -156,6 +158,8 @@ final class ChartScene: ObservableObject {
 
     let store: SampleStore
     let prefs: ChartPrefs
+    /// The selection, the saved ranges and the markers.
+    let marks: ChartMarks
     let hover = ChartHover()
     let view = ChartViewState()
     @Published private(set) var frame = ChartFrame()
@@ -172,10 +176,17 @@ final class ChartScene: ObservableObject {
     var plotWidth: CGFloat = 600
     var plots = [CGRect](repeating: .zero, count: ChartQuantity.allCases.count)
     private var dragStart: Double?
+    /// The end of the selection that stays put while the other is dragged.
+    private var selectAnchor: Double?
+    /// The plots, for a picture of the charts (see ChartCopy).
+    let plotViews = NSHashTable<PlotView>.weakObjects()
+    /// Says that something was done ("Measurement copied"), where the window shows such things.
+    var announce: ((String) -> Void)?
 
-    init(store: SampleStore, ticks: ReadingTicks, prefs: ChartPrefs = ChartPrefs()) {
+    init(store: SampleStore, ticks: ReadingTicks, prefs: ChartPrefs = ChartPrefs(), marks: ChartMarks? = nil) {
         self.store = store
         self.prefs = prefs
+        self.marks = marks ?? ChartMarks(store: store)
         // A reading arrived (while the window can be seen).
         ticks.$count.dropFirst().sink { [weak self] _ in self?.tick() }.store(in: &watch)
         // A scale setting changed. objectWillChange comes before the change: look just after.
@@ -203,42 +214,54 @@ final class ChartScene: ObservableObject {
         f.time = TimeAxis(start: start, end: end, live: view.live)
         f.marks = f.time.marks(utcOffset: Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: end))))
         f.events = Array(store.events(from: start, to: end))
-        f.limited = limitedStretches(f.events, from: start, to: end)
+        f.limited = limitedStretches(f.events, points: f.points, from: start, to: end)
         f.latest = store.nearest(to: end)
         let fresh = byUser || !view.live || frame.points.isEmpty || store.generation != generation
         for q in ChartQuantity.allCases {
             f.axes[q.rawValue] = axis(q, points: f.points, shown: frame.axes[q.rawValue], fresh: fresh, now: now)
         }
+        if store.generation != generation { marks.historyChanged() }
         generation = store.generation
         storeWasEmpty = store.isEmpty
         frame = f
     }
 
-    /// When the supply was limiting the current, from the events in view and the state the
-    /// view starts in.
-    private func limitedStretches(_ events: [TimelineEvent], from start: Double, to end: Double) -> [ClosedRange<Double>] {
+    /// When the supply was limiting the current, from the events in view, the state the view
+    /// starts in, and the breaks in the readings: nothing is known about the time in a break,
+    /// so a stretch ends where one begins.
+    private func limitedStretches(_ events: [TimelineEvent], points: [ChartPoint], from start: Double, to end: Double) -> [ClosedRange<Double>] {
         func limiting(at time: Double) -> Bool {
             guard let s = store.nearest(to: time) else { return false }
             return s.on && s.flags.contains(.cc) && abs(s.time - time) < SampleStore.gapSeconds
         }
+        // What can start or end a stretch, in time order: events, and the two sides of a break.
+        enum Change { case event(TimelineEvent.Kind), breakBegins, breakEnds }
+        var changes: [(time: Double, what: Change)] = events.map { ($0.time, .event($0.kind)) }
+        for (k, p) in points.enumerated() where k > 0 && p.gapBefore {
+            changes.append((points[k - 1].t.timeIntervalSince1970, .breakBegins))
+            changes.append((p.t.timeIntervalSince1970, .breakEnds))
+        }
+        changes.sort { $0.time < $1.time }
+
         var out: [ClosedRange<Double>] = []
         var since: Double? = limiting(at: start) ? start : nil
-        for event in events {
-            switch event.kind {
-            case .currentLimit:
-                if since == nil { since = event.time }
-            case .outputOn:
-                // It may have come on straight into the limit, which isn't an event of its own.
-                if since == nil, limiting(at: event.time + 0.2) { since = event.time }
-            case .voltageHeld, .outputOff, .cutOff:
-                if let s = since, event.time > s { out.append(s...event.time) }
-                since = nil
+        func close(at time: Double) {
+            if let s = since, time > s { out.append(s...time) }
+            since = nil
+        }
+        for change in changes {
+            switch change.what {
+            case .event(.currentLimit):
+                if since == nil { since = change.time }
+            case .event(.outputOn), .breakEnds:
+                // It may have come on straight into the limit, which isn't an event of its own;
+                // after a break the state is as found.
+                if since == nil, limiting(at: change.time + 0.2) { since = change.time }
+            case .event(.voltageHeld), .event(.outputOff), .event(.cutOff), .breakBegins:
+                close(at: change.time)
             }
         }
-        if let s = since {
-            let last = min(end, store.last?.time ?? end)
-            if last > s { out.append(s...last) }
-        }
+        if since != nil { close(at: min(end, store.last?.time ?? end)) }
         return out
     }
 
@@ -319,6 +342,12 @@ final class ChartScene: ObservableObject {
         setEnd(anchor + fromRight * newSpan)
     }
 
+    /// A step in or out from the menu: around the moment under the pointer, or the middle of
+    /// the view.
+    func zoomStep(in closer: Bool) {
+        zoom(by: closer ? 0.5 : 2, around: hover.time ?? visibleEnd - view.span / 2)
+    }
+
     /// Everything recorded so far, as a fixed view.
     func fit() {
         let now = self.now
@@ -341,7 +370,7 @@ final class ChartScene: ObservableObject {
     }
 
     func hoverMoved(to p: CGPoint) {
-        guard dragStart == nil, p.x >= 0, p.x <= plotWidth, let chart = chart(atY: p.y) else { return hoverEnded() }
+        guard dragStart == nil, selectAnchor == nil, p.x >= 0, p.x <= plotWidth, let chart = chart(atY: p.y) else { return hoverEnded() }
         let t = time(atX: p.x)
         if hover.chart != chart { hover.chart = chart }
         if hover.time != t { hover.time = t }
@@ -364,4 +393,104 @@ final class ChartScene: ObservableObject {
     }
 
     func dragEnded() { dragStart = nil }
+
+    // MARK: Measuring
+
+    enum Edge { case start, end }
+
+    /// Where a moment is in a plot; outside 0...plotWidth when it isn't in view.
+    func x(of time: Double) -> CGFloat {
+        CGFloat((time - (visibleEnd - view.span)) / view.span) * plotWidth
+    }
+
+    /// Stops following live data, leaving the picture as it is: what's being measured
+    /// shouldn't move under the pointer.
+    private func hold() {
+        guard view.live else { return }
+        end = now
+        view.live = false
+        refresh(byUser: true)
+    }
+
+    /// The edge of the selection within reach of the pointer at `x`, for dragging it.
+    func edge(atX x: CGFloat) -> Edge? {
+        guard let s = marks.selection else { return nil }
+        let toStart = abs(self.x(of: s.lowerBound) - x), toEnd = abs(self.x(of: s.upperBound) - x)
+        guard min(toStart, toEnd) <= 4 else { return nil }
+        return toStart < toEnd ? .start : .end
+    }
+
+    /// A drag that selects a stretch began at `x`.
+    func selectBegan(atX x: CGFloat) {
+        hold()
+        selectAnchor = time(atX: x)
+        hoverEnded()
+    }
+
+    /// A drag began on an edge of the selection: the other edge stays where it is.
+    func adjustBegan(_ edge: Edge) {
+        guard let s = marks.selection else { return }
+        hold()
+        selectAnchor = edge == .start ? s.upperBound : s.lowerBound
+        hoverEnded()
+    }
+
+    func selectMoved(toX x: CGFloat) {
+        guard let anchor = selectAnchor else { return }
+        let t = time(atX: x)
+        marks.select(min(anchor, t)...max(anchor, t))
+    }
+
+    func selectEnded() {
+        selectAnchor = nil
+        // Too narrow to have been meant.
+        if let s = marks.selection, x(of: s.upperBound) - x(of: s.lowerBound) < 2 { marks.select(nil) }
+    }
+
+    /// Measures everything in view.
+    func selectVisible() {
+        guard let first = store.first, let last = store.last else { return }
+        hold()
+        let from = max(frame.start, first.time), to = min(frame.end, last.time)
+        if to > from { marks.select(from...to) }
+    }
+
+    /// Makes the selection fill the view, with a little room either side.
+    func zoomToSelection() {
+        guard let s = marks.selection else { return }
+        let length = s.upperBound - s.lowerBound
+        view.span = (length * 1.1).clamped(to: Self.spanRange)
+        setEnd((s.lowerBound + s.upperBound) / 2 + view.span / 2)
+    }
+
+    /// Puts a moment in the middle of the view.
+    func jump(to time: Double) { setEnd(time + view.span / 2) }
+
+    /// Brings the selection into view, zooming out only if it doesn't fit.
+    func jumpToSelection() {
+        guard let s = marks.selection else { return }
+        if s.upperBound - s.lowerBound > view.span * 0.9 { return zoomToSelection() }
+        jump(to: (s.lowerBound + s.upperBound) / 2)
+    }
+
+    /// Selects a saved range and brings it into view.
+    func show(_ range: SavedRange) {
+        marks.select(range.span)
+        let visible = (visibleEnd - view.span)...visibleEnd
+        if view.live || !visible.contains(range.start) || !visible.contains(range.end) { jumpToSelection() }
+    }
+
+    /// A marker at the moment under the pointer, or at the right edge of the view (now, while
+    /// following live data) when the pointer is elsewhere.
+    @discardableResult
+    func addMarker(at time: Double? = nil) -> Marker? {
+        guard !store.isEmpty else { return nil }  // nothing to mark
+        return marks.addMarker(at: min(time ?? hover.time ?? visibleEnd, now))
+    }
+
+    /// The marker within reach of the pointer at `x`.
+    func marker(atX x: CGFloat) -> Marker? {
+        marks.notes.markers.min { abs(self.x(of: $0.time) - x) < abs(self.x(of: $1.time) - x) }
+            .flatMap { abs(self.x(of: $0.time) - x) <= 4 ? $0 : nil }
+    }
 }

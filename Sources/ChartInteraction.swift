@@ -13,8 +13,14 @@ struct ChartInteraction: NSViewRepresentable {
     func updateNSView(_ view: ChartEventView, context: Context) { view.scene = scene }
 }
 
-final class ChartEventView: NSView {
+final class ChartEventView: NSView, NSMenuItemValidation {
     var scene: ChartScene
+    /// What a press of the mouse button will do if it turns into a drag.
+    private enum Intent {
+        case pan, select
+        case adjust(ChartScene.Edge)
+    }
+    private var intent = Intent.pan
     private var downX: CGFloat?
     private var dragging = false
     private var focusedByClick = false
@@ -55,13 +61,46 @@ final class ChartEventView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect],
                                        owner: self))
     }
 
-    override func mouseEntered(with event: NSEvent) { scene.hoverMoved(to: point(event)) }
-    override func mouseMoved(with event: NSEvent) { scene.hoverMoved(to: point(event)) }
-    override func mouseExited(with event: NSEvent) { scene.hoverEnded() }
+    override func mouseEntered(with event: NSEvent) { moved(event) }
+    override func mouseMoved(with event: NSEvent) { moved(event) }
+    override func cursorUpdate(with event: NSEvent) { setCursor(at: point(event), event.modifierFlags) }
+    override func flagsChanged(with event: NSEvent) {
+        setCursor(at: point(event), event.modifierFlags)
+        super.flagsChanged(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        scene.hoverEnded()
+        NSCursor.arrow.set()
+    }
+
+    private func moved(_ event: NSEvent) {
+        let p = point(event)
+        scene.hoverMoved(to: p)
+        setCursor(at: p, event.modifierFlags)
+    }
+
+    /// What a drag from `p` would do, with these keys held: stretch the selection by an edge,
+    /// select a stretch (the Measure tool, or Shift), or move through time.
+    private func intent(at p: CGPoint, _ flags: NSEvent.ModifierFlags) -> Intent {
+        guard scene.chart(atY: p.y) != nil, p.x >= 0, p.x <= scene.plotWidth else { return .pan }
+        if let edge = scene.edge(atX: p.x) { return .adjust(edge) }
+        return flags.contains(.shift) || scene.marks.state.dragSelects ? .select : .pan
+    }
+
+    /// The pointer says what a drag will do.
+    private func setCursor(at p: CGPoint, _ flags: NSEvent.ModifierFlags) {
+        guard bounds.contains(p) else { return }
+        switch intent(at: p, flags) {
+        case .adjust: NSCursor.resizeLeftRight.set()
+        case .select: NSCursor.crosshair.set()
+        case .pan: NSCursor.arrow.set()
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         focusedByClick = true
@@ -71,26 +110,44 @@ final class ChartEventView: NSView {
             scene.goLive()
             return
         }
-        downX = point(event).x
+        let p = point(event)
+        intent = intent(at: p, event.modifierFlags)
+        downX = p.x
         dragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let downX else { return }
-        let dx = point(event).x - downX
+        let x = point(event).x
         // A few points of slack, so a click with a slightly unsteady hand isn't a drag.
-        if !dragging, abs(dx) >= 3 {
+        if !dragging, abs(x - downX) >= 3 {
             dragging = true
-            scene.dragBegan()
+            switch intent {
+            case .pan: scene.dragBegan()
+            case .select: scene.selectBegan(atX: downX)
+            case .adjust(let edge): scene.adjustBegan(edge)
+            }
         }
-        if dragging { scene.dragMoved(by: dx) }
+        guard dragging else { return }
+        if case .pan = intent { scene.dragMoved(by: x - downX) } else { scene.selectMoved(toX: x) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if dragging { scene.dragEnded() }
+        let p = point(event)
+        if dragging {
+            if case .pan = intent { scene.dragEnded() } else { scene.selectEnded() }
+        } else if downX != nil, scene.chart(atY: p.y) != nil {
+            // A click that didn't become a drag.
+            if event.modifierFlags.contains(.option) {
+                scene.addMarker(at: scene.time(atX: p.x))
+            } else if case .select = intent {
+                scene.marks.select(nil)  // with the Measure tool, a click elsewhere lets go of the selection
+            }
+        }
         downX = nil
         dragging = false
-        scene.hoverMoved(to: point(event))
+        scene.hoverMoved(to: p)
+        setCursor(at: p, event.modifierFlags)
     }
 
     // MARK: Trackpad and wheel
@@ -128,7 +185,26 @@ final class ChartEventView: NSView {
         case 123: scene.pan(by: -scene.view.span / 4)  // ←
         case 124: scene.pan(by: scene.view.span / 4)   // →
         case 119: scene.goLive()                       // End
+        case 53 where scene.marks.selection != nil:    // Esc lets go of the selection
+            scene.marks.select(nil)
         default: super.keyDown(with: event)
+        }
+    }
+
+    // MARK: Edit menu
+
+    // Edit › Copy, while the charts have the focus: the measurement if a stretch is selected,
+    // otherwise the charts as a picture. Edit › Select All measures everything in view.
+    @objc func copy(_ sender: Any?) {
+        if !ChartCopy.measurement(scene) { ChartCopy.image(scene) }
+    }
+
+    override func selectAll(_ sender: Any?) { scene.selectVisible() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)), #selector(selectAll(_:)): return !scene.store.isEmpty
+        default: return true
         }
     }
 
@@ -157,7 +233,28 @@ final class ChartEventView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        if let chart = scene.chart(atY: point(event).y) {
+        let p = point(event)
+        // What the click was on comes first: a marker, the selection, the moment itself.
+        if scene.chart(atY: p.y) != nil, !scene.store.isEmpty {
+            if let marker = scene.marker(atX: p.x) {
+                menu.addItem(ActionItem("Delete “\(marker.name)”") { [scene] in scene.marks.removeMarker(marker.id) })
+            } else {
+                let time = scene.time(atX: p.x)
+                menu.addItem(ActionItem("Add Marker Here") { [scene] in scene.addMarker(at: time) })
+            }
+            if scene.marks.selection != nil {
+                menu.addItem(ActionItem("Zoom to Selection") { [scene] in scene.zoomToSelection() })
+                menu.addItem(ActionItem("Save Selection as Range") { [scene] in scene.marks.saveSelection() })
+                let copy = ActionItem("Copy Measurement") { [scene] in ChartCopy.measurement(scene) }
+                copy.isEnabled = scene.marks.stats != nil
+                menu.addItem(copy)
+                menu.addItem(ActionItem("Clear Selection") { [scene] in scene.marks.select(nil) })
+            } else {
+                menu.addItem(ActionItem("Measure Visible Range") { [scene] in scene.selectVisible() })
+            }
+            menu.addItem(.separator())
+        }
+        if let chart = scene.chart(atY: p.y) {
             let title = NSMenuItem(title: "\(chart.title) Scale", action: nil, keyEquivalent: "")
             title.isEnabled = false
             menu.addItem(title)
@@ -170,6 +267,9 @@ final class ChartEventView: NSView {
         if !scene.view.live { menu.addItem(ActionItem("Go Live") { [scene] in scene.goLive() }) }
         menu.addItem(ActionItem("Zoom to Fit") { [scene] in scene.fit() })
         menu.addItem(.separator())
+        let picture = ActionItem("Copy Charts as Image") { [scene] in ChartCopy.image(scene) }
+        picture.isEnabled = !scene.store.isEmpty
+        menu.addItem(picture)
         menu.addItem(ActionItem("Show Power Chart", checked: scene.prefs.showPower) { [scene] in scene.prefs.showPower.toggle() })
         let clear = ActionItem("Clear History…") { [scene] in scene.prefs.confirmClear = true }
         clear.isEnabled = !scene.store.isEmpty

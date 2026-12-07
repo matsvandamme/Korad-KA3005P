@@ -13,8 +13,19 @@ enum Shared {
     /// The live readings as the main window sees them: paused while it can't be seen. Held here,
     /// not by a view, so only the views that show readings follow it.
     static let mainReadings = WindowReadings(model.live)
-    /// The main window's charts.
-    static let mainChart = ChartScene(store: model.store, ticks: mainReadings.ticks)
+    /// The main window's charts. Their markers and ranges are kept beside the saved history.
+    static let mainChart: ChartScene = {
+        let file = Prefs.saveHistory ? PSUModel.historyDirectory.appendingPathComponent("notes.json") : nil
+        let scene = ChartScene(store: model.store, ticks: mainReadings.ticks,
+                               marks: ChartMarks(store: model.store, file: file, dropsOld: true))
+        scene.announce = { model.note($0) }
+        model.onHistoryCleared = { [weak scene] in scene?.marks.removeAll() }
+        // Demo mode swaps the readings on the charts; the marks go with them. (This comes
+        // before the swap itself.)
+        demoWatch = model.$demo.dropFirst().removeDuplicates().sink { [weak scene] in scene?.marks.setDemo($0) }
+        return scene
+    }()
+    private static var demoWatch: AnyCancellable?
 
     /// SwiftUI's openWindow, captured from a view (the AppDelegate has no environment).
     static var openWindow: OpenWindowAction?
@@ -33,6 +44,7 @@ enum Shared {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Shared.model.flushHistory()
+        Shared.mainChart.marks.flush()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -237,22 +249,17 @@ struct ViewMenu: View {
             .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
         }
         Divider()
-        ChartMenu(scene: Shared.mainChart, prefs: Shared.mainChart.prefs, view: Shared.mainChart.view)
+        ChartMenu(prefs: Shared.mainChart.prefs)
         Divider()
     }
 }
 
-/// The charts' commands, so everything the pointer can do on a chart is also in the menu bar.
+/// How the charts look. (Moving through them and measuring are in the Timeline menu.)
 struct ChartMenu: View {
-    let scene: ChartScene
     @ObservedObject var prefs: ChartPrefs
-    @ObservedObject var view: ChartViewState
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Go Live") { scene.goLive() }
-            .disabled(view.live)
-        Button("Zoom to Fit") { scene.fit() }
         Toggle("Show Power Chart", isOn: $prefs.showPower)
         ForEach(ChartQuantity.allCases) { q in
             Picker("\(q.title) Scale", selection: Binding(get: { prefs.scale(q).mode }, set: { mode in
@@ -266,6 +273,77 @@ struct ChartMenu: View {
                 Text("Fixed Range…").tag(YScale.Mode.fixed)
             }
         }
+    }
+}
+
+/// The Timeline menu: moving through the charts and measuring on them, so everything the
+/// pointer can do on a chart is also in the menu bar. (The arrow keys and End do the scrolling
+/// while the charts have the focus; as menu shortcuts they would be taken from text fields.)
+struct TimelineMenu: View {
+    let scene: ChartScene
+    @ObservedObject var view: ChartViewState
+    @ObservedObject var state: MeasureState
+    @ObservedObject var menu: MenuState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let empty = !menu.snapshot.hasReadings
+        Button("Go Live") { scene.goLive() }
+            .disabled(view.live)
+        Button("Scroll Back") { scene.pan(by: -scene.view.span / 4) }
+            .disabled(empty)
+        Button("Scroll Forward") { scene.pan(by: scene.view.span / 4) }
+            .disabled(view.live)
+        Divider()
+        Button("Zoom In") { scene.zoomStep(in: true) }
+            .keyboardShortcut("+", modifiers: .command)
+        Button("Zoom Out") { scene.zoomStep(in: false) }
+            .keyboardShortcut("-", modifiers: .command)
+        Button("Zoom to Fit") { scene.fit() }
+        Button("Zoom to Selection") { scene.zoomToSelection() }
+            .disabled(!state.hasSelection)
+        Divider()
+        Button("Jump to Selection") { scene.jumpToSelection() }
+            .keyboardShortcut("j", modifiers: .command)  // the Mac's "scroll to the selection"
+            .disabled(!state.hasSelection)
+        Button("Jump to Time…") {
+            // Asked for in the main window.
+            openWindow(id: "main")
+            scene.prefs.askJump = true
+        }
+        .keyboardShortcut("j", modifiers: [.command, .shift])
+        .disabled(empty)
+        Divider()
+        Toggle("Measure by Dragging", isOn: $state.dragSelects)
+        Button("Measure Visible Range") { scene.selectVisible() }
+            .disabled(empty)
+        Button("Save Selection as Range") {
+            scene.marks.saveSelection()
+            Shared.ui.show(.measure)
+        }
+        .disabled(!state.hasSelection)
+        Button("Clear Selection") { scene.marks.select(nil) }
+            .disabled(!state.hasSelection)
+        Divider()
+        Button("Add Marker") { scene.addMarker() }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(empty)
+    }
+}
+
+/// Edit menu: the charts' two kinds of copy. (Edit › Copy does the same while the charts have
+/// the focus; these work from anywhere.)
+struct CopyMenu: View {
+    let scene: ChartScene
+    @ObservedObject var state: MeasureState
+    @ObservedObject var menu: MenuState
+
+    var body: some View {
+        Divider()
+        Button("Copy Measurement") { ChartCopy.measurement(scene) }
+            .disabled(!state.measured)
+        Button("Copy Charts as Image") { ChartCopy.image(scene) }
+            .disabled(!menu.snapshot.hasReadings)
     }
 }
 
@@ -305,6 +383,12 @@ struct KA3005PApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandMenu("Supply") { SupplyMenu(menu: Shared.menuState) }
+            CommandMenu("Timeline") {
+                TimelineMenu(scene: Shared.mainChart, view: Shared.mainChart.view, state: Shared.mainChart.marks.state, menu: Shared.menuState)
+            }
+            CommandGroup(after: .pasteboard) {
+                CopyMenu(scene: Shared.mainChart, state: Shared.mainChart.marks.state, menu: Shared.menuState)
+            }
             CommandGroup(before: .toolbar) { ViewMenu(menu: Shared.menuState, ui: Shared.ui) }
             CommandGroup(after: .newItem) { FileMenu(menu: Shared.menuState) }
             // Below Settings…, not in About's group: About stands alone. (after: .appSettings

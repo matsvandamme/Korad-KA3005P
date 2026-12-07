@@ -61,6 +61,7 @@ struct ChartPane: View {
         .sheet(item: $prefs.editingScale) { q in
             ScaleSheet(quantity: q, prefs: prefs, shown: scene.frame.axes[q.rawValue])
         }
+        .sheet(isPresented: $prefs.askJump) { JumpSheet(scene: scene) }
     }
 }
 
