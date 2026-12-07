@@ -129,7 +129,7 @@ enum Manual {
 
             The lines show the readings averaged over at least half a second, and over longer stretches when zoomed out, which smooths the measurement noise. The hover details, logs and exports have the exact readings.
 
-            The app keeps the last 24 hours of readings.
+            The app keeps the last 24 hours of readings, and saves them on this Mac as they arrive, so they are still there after you quit, update or restart. Where the app wasn't running, the line has a break. **Clear…** removes them from the charts and from disk. The charge and energy totals start from zero each time the app starts.
 
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L) or use the **Log & API** tab. Files are saved in ~/Library/Application Support/KA3005P/logs.
 

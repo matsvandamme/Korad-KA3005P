@@ -121,8 +121,12 @@ final class PSUModel: ObservableObject {
     /// Every reading of the last 24 hours (SampleStore.swift). Not published: views follow
     /// `live`.
     let store = SampleStore()
-    /// The Ah and Wh totals were reset since the last reading (noted on the next one).
-    private var totalsWereReset = false
+    /// The Ah and Wh totals were reset since the last reading (noted on the next one). True at
+    /// launch: the totals start from zero each time the app starts.
+    private var totalsWereReset = true
+    /// Saves the readings to disk as they arrive (HistoryFile.swift), so the charts survive
+    /// quitting, updating and a crash. Nil in a test copy.
+    private let historyWriter: HistoryWriter? = Prefs.saveHistory ? HistoryWriter(directory: PSUModel.historyDirectory) : nil
     /// The latest reading, published once per reading (Live.swift). Nothing else in this
     /// class is published at that rate.
     let live = LiveReadings()
@@ -206,6 +210,7 @@ final class PSUModel: ObservableObject {
             store.replaceAll(Self.madeUpHistory(hours: min(hours, 24)))
             hasReadings = !store.isEmpty
         }
+        loadSavedHistory()
         refreshPorts()
         // A reading cycle (VOUT, IOUT, STATUS) takes ~0.12 s, so this polls about 6 times a second.
         let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
@@ -645,7 +650,9 @@ final class PSUModel: ObservableObject {
 
     private func emergencyOff(_ reason: String) {
         lastTrip = reason
-        store.addCutOff(at: Date().timeIntervalSince1970, text: reason)  // marked on the charts
+        let now = Date().timeIntervalSince1970
+        store.addCutOff(at: now, text: reason)  // marked on the charts
+        if savesHistoryNow { historyWriter?.appendCutOff(time: now, text: reason) }
         stopSequence(turnOff: false)
         let restore = ramp?.restore
         ramp = nil
@@ -696,8 +703,8 @@ final class PSUModel: ObservableObject {
         if totalsWereReset { flags.insert(.totalsReset) }
         totalsWereReset = false
         lastSample = now
-        let sample = Sample(t: now, v: vout, i: iout, vset: vset, iset: iset, on: outputOn, cc: !cv, ah: ah, wh: wh, flags: flags)
-        store.append(sample)
+        let sample = store.append(Sample(t: now, v: vout, i: iout, vset: vset, iset: iset, on: outputOn, cc: !cv, ah: ah, wh: wh, flags: flags))
+        if savesHistoryNow { historyWriter?.append(sample) }
         publishReadings()
         writeLogRow(sample)
 
@@ -709,6 +716,7 @@ final class PSUModel: ObservableObject {
         if wasOn, !outputOn {
             outputOnSince = nil
             if !demo { Shared.webhooks.send(title: "Output off", message: "The output is off.", event: "output_off") }
+            historyWriter?.syncSoon()  // a moment worth having on disk
         }
 
         // STATUS is one raw byte with nothing to validate it against, so a single odd
@@ -787,8 +795,53 @@ final class PSUModel: ObservableObject {
 
     func clearHistory() {
         store.removeAll()
+        // In demo mode only the simulated readings on screen are cleared, not what's saved.
+        if savesHistoryNow { historyWriter?.removeAll() }
         publishReadings()
     }
+
+    // MARK: Saved history
+
+    static var historyDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("\(Prefs.supportFolder)/history", isDirectory: true)
+    }
+
+    /// Simulated readings aren't saved (except in a test copy that asks for it).
+    private var savesHistoryNow: Bool { !demo || Prefs.testCopy }
+
+    /// Reads the last 24 hours back in. Off the main thread: polling has already started, and
+    /// the first live readings may be in the charts before this is done.
+    private func loadSavedHistory() {
+        guard let writer = historyWriter else { return }
+        writer.onFailure = { [weak self] reason in
+            self?.message = "The chart history isn't being saved: \(reason)"
+        }
+        let directory = Self.historyDirectory
+        DispatchQueue.global(qos: .userInitiated).async {
+            let now = Date().timeIntervalSince1970
+            HistoryFile.prune(directory, now: now)
+            let saved = HistoryFile.load(from: directory, since: now - SampleStore.maxAge, now: now)
+            let cutOffs = HistoryFile.loadCutOffs(from: directory, since: now - SampleStore.maxAge, now: now)
+            DispatchQueue.main.async {
+                guard !saved.isEmpty else { return }
+                if self.demo, !Prefs.testCopy {
+                    // Demo mode was switched on in the meantime: the saved readings wait with
+                    // the real ones until it ends.
+                    var real = saved
+                    real.append(contentsOf: self.historyBeforeDemo ?? [])
+                    self.historyBeforeDemo = real
+                    return
+                }
+                self.store.prepend(saved)
+                for c in cutOffs { self.store.addCutOff(at: c.time, text: c.text) }
+                self.publishReadings()
+            }
+        }
+    }
+
+    /// Makes sure the saved history is on disk; waits for it. For quitting.
+    func flushHistory() { historyWriter?.sync() }
 
 
     static var logDirectory: URL {

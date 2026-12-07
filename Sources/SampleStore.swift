@@ -93,8 +93,10 @@ final class SampleStore {
 
     // MARK: Changing
 
-    /// Adds a reading. Readings must come in time order; see below for a clock that jumps back.
-    func append(_ new: Sample) {
+    /// Adds a reading and returns it as stored (with its break flag set, if it follows one).
+    /// Readings must come in time order; see below for a clock that jumps back.
+    @discardableResult
+    func append(_ new: Sample) -> Sample {
         var s = new
         if let last = samples.last {
             if s.time <= last.time {
@@ -120,6 +122,23 @@ final class SampleStore {
             lastTrim = s.time
             trim(olderThan: s.time - Self.maxAge)
         }
+        return s
+    }
+
+    /// Puts earlier readings (the saved history, read in while the first live readings were
+    /// already arriving) in front of what's here. Any that aren't older than the first reading
+    /// here are left out.
+    func prepend(_ older: ContiguousArray<Sample>) {
+        var merged = older
+        if let first = samples.first?.time {
+            var keep = merged.count
+            while keep > 0, merged[keep - 1].time >= first { keep -= 1 }
+            merged.removeSubrange(keep...)
+        }
+        guard !merged.isEmpty else { return }
+        merged.append(contentsOf: samples)
+        samples = merged
+        rebuildLevels()
     }
 
     func removeAll() {

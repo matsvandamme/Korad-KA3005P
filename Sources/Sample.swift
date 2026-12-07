@@ -59,4 +59,37 @@ struct Sample: Equatable {
     var on: Bool { flags.contains(.on) }
     /// "CV", "CC" or "OFF".
     var mode: String { on ? (flags.contains(.cc) ? "CC" : "CV") : "OFF" }
+
+    // MARK: On disk
+
+    /// A reading as stored in a history file: 40 bytes, little-endian, in a fixed order that
+    /// doesn't depend on how the compiler lays the struct out in memory.
+    static let recordSize = 40
+
+    /// Writes the record at `p`, which must have room for `recordSize` bytes.
+    func encode(to p: UnsafeMutableRawPointer) {
+        p.storeBytes(of: time.bitPattern.littleEndian, toByteOffset: 0, as: UInt64.self)
+        p.storeBytes(of: ah.bitPattern.littleEndian, toByteOffset: 8, as: UInt64.self)
+        p.storeBytes(of: wh.bitPattern.littleEndian, toByteOffset: 16, as: UInt64.self)
+        p.storeBytes(of: centivolts.littleEndian, toByteOffset: 24, as: UInt16.self)
+        p.storeBytes(of: milliamps.littleEndian, toByteOffset: 26, as: UInt16.self)
+        p.storeBytes(of: setCentivolts.littleEndian, toByteOffset: 28, as: UInt16.self)
+        p.storeBytes(of: setMilliamps.littleEndian, toByteOffset: 30, as: UInt16.self)
+        p.storeBytes(of: UInt64(flags.rawValue).littleEndian, toByteOffset: 32, as: UInt64.self)  // flags, then seven spare bytes
+    }
+
+    /// Reads a record from `recordSize` bytes at `p`; nil if they can't be a reading.
+    init?(decoding p: UnsafeRawPointer) {
+        func u64(_ offset: Int) -> UInt64 { UInt64(littleEndian: p.loadUnaligned(fromByteOffset: offset, as: UInt64.self)) }
+        func u16(_ offset: Int) -> UInt16 { UInt16(littleEndian: p.loadUnaligned(fromByteOffset: offset, as: UInt16.self)) }
+        time = Double(bitPattern: u64(0))
+        ah = Double(bitPattern: u64(8))
+        wh = Double(bitPattern: u64(16))
+        centivolts = u16(24)
+        milliamps = u16(26)
+        setCentivolts = u16(28)
+        setMilliamps = u16(30)
+        flags = Flags(rawValue: UInt8(truncatingIfNeeded: u64(32)))
+        guard time.isFinite, time > 0, ah.isFinite, wh.isFinite, ah >= 0, wh >= 0 else { return nil }
+    }
 }

@@ -31,6 +31,10 @@ enum Shared {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        Shared.model.flushHistory()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         // The app follows the macOS appearance. KA3005P_APPEARANCE=light|dark forces one (screenshots).

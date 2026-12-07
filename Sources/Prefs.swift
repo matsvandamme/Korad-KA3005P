@@ -25,6 +25,10 @@ enum Prefs {
     /// the counts under "redraws". For checking that views only redraw for what they show.
     static let countRedraws = ProcessInfo.processInfo.environment["KA3005P_COUNT_REDRAWS"] == "1"
 
+    /// A test copy keeps its history on disk only with KA3005P_DEMO_PERSIST=1 (in its own
+    /// folder), for testing that.
+    static let saveHistory = !testCopy || ProcessInfo.processInfo.environment["KA3005P_DEMO_PERSIST"] == "1"
+
     /// The folder under Application Support for logs.
     static let supportFolder = testCopy ? "KA3005P-Demo" : "KA3005P"
 }

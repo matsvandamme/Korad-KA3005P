@@ -70,6 +70,8 @@ enum DebugInput {
             if let choose = body["choose"] as? String, let item = menu.items.first(where: { $0.title == choose }), let action = item.action {
                 NSApp.sendAction(action, to: item.target, from: item)
             }
+        case "clear":
+            Shared.model.clearHistory()  // what the Clear… button does once confirmed
         default:
             return ["error": "Unknown input type \(type)"]
         }

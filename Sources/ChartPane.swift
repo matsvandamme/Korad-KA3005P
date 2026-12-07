@@ -28,7 +28,8 @@ struct ChartTab: View {
             .confirmationDialog("Clear the chart history?", isPresented: $prefs.confirmClear) {
                 Button("Clear History", role: .destructive) { m.clearHistory() }
             } message: {
-                Text("All readings are removed from the charts. This can't be undone. Log files aren't affected.")
+                Text(m.demo ? "The simulated readings are removed from the charts."
+                            : "All readings are removed from the charts and from the history saved on this Mac. This can't be undone. Log files aren't affected.")
             }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ChartQuantity.allCases.filter { $0 != .watts || prefs.showPower }) { q in
@@ -58,7 +59,9 @@ struct ChartTab: View {
             .overlay(alignment: .topTrailing) { GoLiveButton(scene: scene, view: scene.view) }
         }
         .onAppear {
-            if let s = ui.chartWindow.seconds { scene.setSpan(s) } else { scene.fit() }
+            // The charts open following live data at the last preset. (Fit is a one-off look at
+            // everything, not a setting to come back to.)
+            scene.setSpan(ui.chartWindow.seconds ?? 300)
         }
         .sheet(item: $prefs.editingScale) { q in
             ScaleSheet(quantity: q, prefs: prefs, shown: scene.frame.axes[q.rawValue])
