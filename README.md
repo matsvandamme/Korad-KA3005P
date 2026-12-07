@@ -114,6 +114,7 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 | ⇧⌘O | Output on/off |
 | ⌘1 … ⌘5 | Recall M1 … M5 (output off) |
 | ⌥⌘1 … ⌥⌘6 | Show a tab |
+| ← / → / End | Look back / forward in the charts / go back to live |
 | ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
 | ⌘, / ⌘? | Settings / KA3005P Help |
 
@@ -248,6 +249,8 @@ open /Applications/KA3005P.app
 ```
 
 `build.sh` builds the app into `build/` and installs it in `/Applications`. If the app is already running, it quits it and relaunches the new version. It refuses while the supply's output is on, because the app's limits and cut-offs would stop watching the output during the swap. Options: `--force` overrides that, `--no-install` only builds, and `--release` makes a universal zip.
+
+`./test.sh` builds and runs the small test programs in `Tests/`.
 
 ## Protocol notes
 

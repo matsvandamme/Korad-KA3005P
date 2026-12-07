@@ -6,17 +6,6 @@ import AppKit
 import Foundation
 import UserNotifications
 
-struct Sample {
-    let t: Date
-    let v: Double
-    let i: Double
-    // For the chart's hover readout: mode and running totals at that moment.
-    var mode = ""  // "CV", "CC" or "OFF"
-    var ah = 0.0
-    var wh = 0.0
-    var p: Double { v * i }
-}
-
 /// A point on the charts: the average of the readings in one time slot.
 struct ChartPoint {
     let t: Date
@@ -127,7 +116,11 @@ final class PSUModel: ObservableObject {
     @Published var ah = 0.0
     @Published var wh = 0.0
     @Published var outputOnSince: Date?
-    @Published private(set) var history: [Sample] = []
+    /// Not @Published: Published's accessor has no in-place modify, so every append copied the
+    /// whole array (up to 34 MB per reading at a full day). Views follow `historyRevision`.
+    private(set) var history: [Sample] = []
+    /// Counts readings and clears: the charts' signal that there's something new to draw.
+    @Published private(set) var historyRevision = 0
     @Published var logURL: URL?
 
     // Safety and notifications
@@ -174,6 +167,7 @@ final class PSUModel: ObservableObject {
     /// Ports that answered *IDN? with something other than a Korad; skipped until they disappear.
     private var notKoradPorts: Set<String> = []
     private var nextRetry = Date.distantPast
+    private var nextPortScan = Date.distantPast
     private var lastSample: Date?
     private var overSince: Date?
     var expectingOff = false  // set before any OUT0 this app sends, so it isn't reported as unexpected
@@ -314,7 +308,13 @@ final class PSUModel: ObservableObject {
     }
 
     private func tick() {
-        refreshPorts()
+        // Looking for the supply needs a prompt scan; while connected a lost port shows up as a
+        // failed read anyway, so once a second is plenty (the scan lists /dev on the main thread).
+        let now = Date()
+        if !connected || now >= nextPortScan {
+            nextPortScan = now.addingTimeInterval(1)
+            refreshPorts()
+        }
         if connected {
             guard !pollInFlight else { return }
             pollInFlight = true
@@ -555,12 +555,16 @@ final class PSUModel: ObservableObject {
         let now = Date()
         let wasOn = outputOn
         let wasCV = cv
-        if let v = r.vset { vset = v }
-        if let a = r.iset { iset = a }
-        vout = r.vout
-        iout = r.iout
-        outputOn = r.status & 0x40 != 0
-        cv = r.status & 0x01 != 0
+        // Assigning a @Published property announces a change even when the value is the same,
+        // so only assign what really changed.
+        if let v = r.vset, v != vset { vset = v }
+        if let a = r.iset, a != iset { iset = a }
+        if r.vout != vout { vout = r.vout }
+        if r.iout != iout { iout = r.iout }
+        let on = r.status & 0x40 != 0
+        if on != outputOn { outputOn = on }
+        let isCV = r.status & 0x01 != 0
+        if isCV != cv { cv = isCV }
 
         if wasOn, outputOn, let last = lastSample {
             let dt = now.timeIntervalSince(last)
@@ -572,6 +576,7 @@ final class PSUModel: ObservableObject {
         lastSample = now
         history.append(Sample(t: now, v: vout, i: iout, mode: mode, ah: ah, wh: wh))
         if history.count > Self.historyCap { history.removeFirst(Self.historyCap / 10) }
+        historyRevision &+= 1
         writeLogRow(now)
 
         if outputOn, !wasOn {
@@ -734,7 +739,10 @@ final class PSUModel: ObservableObject {
 
     func history(seconds: Double) -> [Sample] { chartData(window: seconds, points: 500) }
 
-    func clearHistory() { history.removeAll() }
+    func clearHistory() {
+        history.removeAll()
+        historyRevision &+= 1
+    }
 
     private static let csvHeader = "time,elapsed_s,set_v,set_a,volts,amps,watts,mode,amp_hours,watt_hours\n"
 
@@ -750,8 +758,7 @@ final class PSUModel: ObservableObject {
         f.dateFormat = "yyyyMMdd-HHmmss"
         let url = dir.appendingPathComponent("ka3005p-\(f.string(from: Date())).csv")
         FileManager.default.createFile(atPath: url.path, contents: Data(Self.csvHeader.utf8))
-        guard let h = try? FileHandle(forWritingTo: url) else { message = "Can't write \(url.path)"; return }
-        h.seekToEndOfFile()
+        guard let h = try? FileHandle(forWritingTo: url), (try? h.seekToEnd()) != nil else { message = "Can't write \(url.path)"; return }
         logHandle = h
         logStart = Date()
         logURL = url
@@ -763,29 +770,56 @@ final class PSUModel: ObservableObject {
         logURL = nil
     }
 
+    private let logTime = HistoryCSV.timeFormatter()
+
     private func csvRow(_ s: Sample, since start: Date) -> String {
         String(format: "%@,%.3f,%.2f,%.3f,%.2f,%.3f,%.3f,%@,%.6f,%.6f\n",
-               ISO8601DateFormatter.string(from: s.t, timeZone: .current, formatOptions: [.withInternetDateTime, .withFractionalSeconds]),
+               logTime.string(from: s.t),
                s.t.timeIntervalSince(start), vset, iset, s.v, s.i, s.p, mode, ah, wh)
     }
 
     private func writeLogRow(_ now: Date) {
         guard let h = logHandle, let last = history.last else { return }
-        h.write(Data(csvRow(last, since: logStart).utf8))  // unbuffered: survives a crash
+        // Unbuffered, so a crash loses nothing. write(contentsOf:) throws on a full or vanished
+        // disk; the older write(_:) raised an exception there, which ended the app and with it
+        // the limits and cut-offs.
+        do {
+            try h.write(contentsOf: Data(csvRow(last, since: logStart).utf8))
+        } catch {
+            let name = logURL?.lastPathComponent ?? "the log"
+            stopLogging()
+            message = "Logging stopped: couldn't write \(name) (\(error.localizedDescription))"
+            post("Logging stopped", "Couldn't write \(name): \(error.localizedDescription)")
+        }
     }
 
+    /// True while an export is being written, so a second one can't start.
+    @Published private(set) var exporting = false
+
     func exportHistory() {
+        guard !exporting else { return }
+        guard !history.isEmpty else {
+            message = "There are no readings to export yet"
+            return
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "ka3005p-history.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
-        guard panel.runModal() == .OK, let url = panel.url, let first = history.first else { return }
-        var csv = "time,elapsed_s,volts,amps,watts\n"
-        for s in history {
-            csv += String(format: "%@,%.3f,%.2f,%.3f,%.3f\n",
-                          ISO8601DateFormatter.string(from: s.t, timeZone: .current, formatOptions: [.withInternetDateTime, .withFractionalSeconds]),
-                          s.t.timeIntervalSince(first.t), s.v, s.i, s.p)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // The rows are formatted and written off the main thread: polling, and with it the
+        // safety cut-offs, runs there and a full day of readings takes seconds to write.
+        let samples = history  // shares storage until the next reading; then one copy
+        exporting = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try HistoryCSV.write(samples, to: url) }
+            DispatchQueue.main.async {
+                self.exporting = false
+                switch result {
+                case .success: self.message = "Exported \(samples.count) readings to \(url.lastPathComponent)"
+                case .failure(let error): self.message = "Export failed: \(error.localizedDescription)"
+                }
+            }
         }
-        do { try csv.write(to: url, atomically: true, encoding: .utf8) } catch { message = error.localizedDescription }
     }
 
     // MARK: Notifications

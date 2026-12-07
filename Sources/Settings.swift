@@ -57,33 +57,30 @@ final class AppSettings: ObservableObject {
 
     // MARK: Launch at login
 
-    var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+    /// Cached: asking the system for the status on every redraw of Settings is a round trip
+    /// to a system service each time.
+    @Published private(set) var launchAtLogin = false
 
     func setLaunchAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             loginItemStatus = "Couldn't change it: \(error.localizedDescription)"
-            objectWillChange.send()
             return
         }
         refreshLoginItem()
     }
 
     func refreshLoginItem() {
-        switch SMAppService.mainApp.status {
-        case .requiresApproval: loginItemStatus = "Waiting for your approval in System Settings › General › Login Items."
-        case .notFound: loginItemStatus = ""
-        default: loginItemStatus = ""
-        }
-        objectWillChange.send()
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled
+        loginItemStatus = status == .requiresApproval ? "Waiting for your approval in System Settings › General › Login Items." : ""
     }
 }
 
 // MARK: - Settings window
 
 struct SettingsView: View {
-    @ObservedObject var m: PSUModel
     @ObservedObject var s: AppSettings
     @ObservedObject var updater: Updater
     @Environment(\.openWindow) private var openWindow
@@ -136,8 +133,14 @@ struct SettingsView: View {
             WebhookSettings(w: Shared.webhooks)
         }
         .formStyle(.grouped)
+        // The window is sized to fit everything, so there's nothing to scroll: without this a
+        // grouped Form still shows a scroll bar when one is set to always show (with a mouse).
+        .scrollDisabled(true)
+        .scrollIndicators(.never)
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
         .tint(Brand.accent)
+        // The login item can be changed in System Settings while this window is closed.
+        .onAppear { s.refreshLoginItem() }
     }
 }

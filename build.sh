@@ -44,7 +44,8 @@ if [ "$RELEASE" = 1 ]; then
     done
     lipo -create build/KA3005P-arm64 build/KA3005P-x86_64 -output "$APP/Contents/MacOS/KA3005P"
 else
-    swiftc -O -swift-version 5 -parse-as-library Sources/*.swift -o "$APP/Contents/MacOS/KA3005P"
+    # The same minimum macOS as the release build, so a call that needs a newer macOS fails here too.
+    swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14.0" Sources/*.swift -o "$APP/Contents/MacOS/KA3005P"
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # The CLI and MCP server ship inside the app, so "Add" in the Log & API tab can point at them.

@@ -57,6 +57,8 @@ struct MenuLabel: View {
     /// item shifted as the digits changed. The text is drawn into a template image instead,
     /// with fixed-width digits, so a value of the same length always has the same width.
     private static func image(_ text: String) -> NSImage {
+        // The label is asked for on every reading; the picture only changes when the text does.
+        if let last = lastImage, last.text == text { return last.image }
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
         let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
         let size = string.size()
@@ -67,8 +69,11 @@ struct MenuLabel: View {
         }
         image.isTemplate = true  // tinted by the menu bar for light, dark and highlighted
         image.accessibilityDescription = text
+        lastImage = (text, image)
         return image
     }
+
+    private static var lastImage: (text: String, image: NSImage)?  // main thread only
 }
 
 struct MenuPanel: View {

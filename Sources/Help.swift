@@ -137,6 +137,7 @@ enum Manual {
             - **Menu bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
             - **Launch at login.**
             - **Updates:** automatic checks, or **Check Now**.
+            - **Webhook:** send cut-offs and other events to a URL (see Webhooks).
             """),
         ManualTopic(id: "updates", title: "Updates", symbol: "arrow.down.circle", body: """
             Once a day, KA3005P checks GitHub for a newer release. If there is one, the KA3005P menu and the menu bar panel show **Update to** followed by the version number. Choose it to read the release notes and install. You can also choose **KA3005P › Check for Updates…** at any time.
@@ -151,6 +152,8 @@ enum Manual {
             - ⇧⌘O — Turn output on or off
             - ⌘1 to ⌘5 — Recall memory M1 to M5
             - ⌥⌘1 to ⌥⌘6 — Show a tab
+            - ← and → — Look back and forward in the charts
+            - End — Go back to live in the charts
             - ⇧⌘E — Export chart history
             - ⌥⌘L — Start or stop logging
             - ⌘, — Settings
@@ -253,7 +256,7 @@ struct SafetyNoticeView: View {
                 Spacer()
                 VMATLockup(height: 16)
             }
-            Text("Please read this before you use KA3005P Control.")
+            Text("Please read this before you use KA3005P.")
                 .foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {

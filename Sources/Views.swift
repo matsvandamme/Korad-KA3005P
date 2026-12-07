@@ -356,14 +356,11 @@ struct NumberField: View {
     @FocusState private var focused: Bool
 
     private func parse(_ s: String) -> Double? {
-        let s = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard let v = Double(s), v >= 0, v.isFinite, range?.contains(v) ?? true else { return nil }
+        guard let v = Fmt.parse(s), range?.contains(v) ?? true else { return nil }
         return v
     }
 
-    private func format(_ v: Double) -> String {
-        v.formatted(.number.precision(.fractionLength(0...digits)).grouping(.never))
-    }
+    private func format(_ v: Double) -> String { Fmt.field(v, maxDecimals: digits) }
 
     private func commit() {
         if let t = editing.text, let v = parse(t) { value.wrappedValue = v }
@@ -471,6 +468,25 @@ final class ChartPrefs: ObservableObject {
     @Published var showPower = UserDefaults.standard.object(forKey: "showPower") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showPower, forKey: "showPower") }
     }
+    @Published var confirmClear = false
+}
+
+/// Hands SwiftUI code the window it is shown in.
+struct WindowReader: NSViewRepresentable {
+    let onChange: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let v = Probe()
+        v.onChange = onChange
+        return v
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Probe: NSView {
+        var onChange: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() { onChange?(window) }
+    }
 }
 
 /// What the charts show: following live data (the right edge is now), or a fixed stretch of the
@@ -485,6 +501,8 @@ final class ChartViewport: ObservableObject {
     var chartsFrame: CGRect = .zero
     var first: () -> Date? = { nil }
     var dragStart: Date?
+    /// The window the charts are in; events in other windows (Help, Settings) are left alone.
+    weak var window: NSWindow?
     private var monitor: Any?
 
     static let spanRange: ClosedRange<TimeInterval> = 10...86_400
@@ -538,9 +556,11 @@ final class ChartViewport: ObservableObject {
     func startMonitoring() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .keyDown]) { [weak self] e in
-            guard let self, let w = e.window, w.title == "KA3005P", let content = w.contentView else { return e }
+            guard let self, let w = e.window, w === self.window, let content = w.contentView else { return e }
             if e.type == .keyDown {
-                if w.firstResponder is NSText { return e }  // typing in a field
+                // Typing in a field, or (with Full Keyboard Access) a focused control such as
+                // the range picker, which needs the arrow keys itself.
+                if w.firstResponder is NSText || w.firstResponder is NSControl { return e }
                 switch e.keyCode {
                 case 123: self.pan(by: -self.span / 4); return nil  // ←
                 case 124: self.pan(by: self.span / 4); return nil   // →
@@ -606,7 +626,14 @@ struct ChartTab: View {
                 .frame(width: 340)
                 Toggle("Power", isOn: $prefs.showPower)
                 Spacer()
-                Button("Clear") { m.clearHistory() }
+                Button("Clear…") { prefs.confirmClear = true }
+                    .disabled(m.history.isEmpty)
+                    .help("Remove all readings from the charts")
+            }
+            .confirmationDialog("Clear the chart history?", isPresented: $prefs.confirmClear) {
+                Button("Clear History", role: .destructive) { m.clearHistory() }
+            } message: {
+                Text("All readings are removed from the charts. This can't be undone. Log files aren't affected.")
             }
             VStack(alignment: .leading, spacing: 10) {
                 SeriesChart(title: "Voltage", unit: "V", data: data, value: \.v, raw: \.v, nearest: nearest, color: Brand.accent, axis: axis, hover: hover, view: view)
@@ -620,6 +647,15 @@ struct ChartTab: View {
                     .onAppear { view.chartsFrame = g.frame(in: .global) }
                     .onChange(of: g.frame(in: .global)) { _, f in view.chartsFrame = f }
             })
+            .background(WindowReader { [weak view] in view?.window = $0 })
+            .overlay {
+                if m.history.isEmpty {
+                    ContentUnavailableView("No Readings Yet", systemImage: "chart.xyaxis.line",
+                                           description: Text(m.connected ? "Readings appear here as they arrive."
+                                                                         : "Readings appear here once the supply is connected."))
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if !view.live {
                     Button { view.goLive() } label: { Label("Go Live", systemImage: "forward.end.fill") }
@@ -801,7 +837,7 @@ struct SeriesChart: View {
                     AxisGridLine()
                     AxisValueLabel {
                         if let v = mark.as(Double.self) {
-                            Text(v.formatted(.number.precision(.significantDigits(1...3))))
+                            Text(Fmt.axis(v))
                                 .monospacedDigit()
                                 .frame(width: 34, alignment: .leading)
                         }
@@ -886,8 +922,11 @@ struct SequenceTab: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    // One lookup table per render: searching the list for every row took
+                    // rows × rows comparisons, which adds up with a long ramp.
+                    let positions = Dictionary(m.steps.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
                     ForEach($m.steps) { $step in
-                        let idx = m.steps.firstIndex { $0.id == step.id } ?? 0
+                        let idx = positions[step.id] ?? 0
                         GridRow {
                             Text(m.seqIndex == idx ? "▶ \(idx + 1)" : "\(idx + 1)")
                                 .monospacedDigit()
@@ -1068,6 +1107,8 @@ struct LogTab: View {
                             NSWorkspace.shared.open(PSUModel.logDirectory)
                         }
                         Button("Export Chart History…") { m.exportHistory() }
+                            .disabled(m.history.isEmpty || m.exporting)
+                        if m.exporting { ProgressView().controlSize(.small) }
                     }
                     Caption("One row per reading: time, setpoints, volts, amps, watts, mode, Ah and Wh. Saved in ~/Library/Application Support/KA3005P/logs.")
                 }
@@ -1081,15 +1122,22 @@ struct LogTab: View {
                     Text("""
                     GET  /status               readings, setpoints, output, totals
                     GET  /history?seconds=60   recent samples
-                    POST /set         {"volts": 5, "amps": 0.5}
-                    POST /output      {"on": true}
-                    POST /protection  {"ovp": true, "ocp": false}
-                    POST /recall      {"slot": 1}
-                    POST /save        {"slot": 1}
+                    POST /set             {"volts": 5, "amps": 0.5}
+                    POST /output          {"on": true}
+                    POST /protection      {"ovp": true, "ocp": false}
+                    POST /recall          {"slot": 1}
+                    POST /save            {"slot": 1}
+                    GET  /memories             M1–M5 as last read
+                    POST /memories/read   (output off)
+                    POST /memory          {"slot": 5, "volts": 5, "amps": 0.5}
+                    POST /sequence/run    {"steps": [{"volts": 5, "amps": 0.5, "seconds": 10}]}
+                    POST /sequence/stop   {"output_off": true}
+                    POST /charge/start    {"chemistry": "li-ion", "cells": 1, "amps": 0.5}
+                    POST /charge/stop
                     """)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
-                    Caption("Only reachable from this Mac. POSTs need Content-Type: application/json; browser requests are refused. Soft limits apply.")
+                    Caption("Only reachable from this Mac. POSTs need Content-Type: application/json; browser requests are refused. Soft limits apply. The README lists every option.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(6)

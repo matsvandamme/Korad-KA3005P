@@ -65,7 +65,7 @@ enum Tour {
                  tryIt: "Check that the dot is green. If it isn't, check the USB cable and that the supply is switched on.",
                  done: { m, _, _ in m.connected }),
         TourStep(spots: [.meters], title: "Readings",
-                 text: "The measured output voltage and current, and the power they make, updated about five times a second. The value in control is outlined: blue in constant voltage (CV), red when the supply limits the current (CC)."),
+                 text: "The measured output voltage and current, and the power they make, updated about six times a second. The value in control is outlined: blue in constant voltage (CV), red when the supply limits the current (CC)."),
         TourStep(spots: [.setpoints, .quick], title: "Voltage and current",
                  text: "Type a value and press Return or click Set. Values are applied only then, not while you type. The quick buttons set common values, and M1–M5 recall the supply's memories.",
                  tryIt: "Click a quick voltage, such as 5 V.",

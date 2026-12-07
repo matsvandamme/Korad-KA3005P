@@ -28,7 +28,7 @@ struct ChargerTab: View {
                 LabeledContent("Charge voltage") {
                     Text(String(format: "%.2f V (%.2f V per cell)", s.volts, s.perCellVolts)).monospacedDigit()
                 }
-                LabeledContent("Capacity") { unitField($m.charge.capacityMah, "mAh") }
+                LabeledContent("Capacity") { unitField($m.charge.capacityMah, "mAh", label: "Battery capacity, milliamp-hours") }
                 if s.capacityMah > 0 {
                     Picker("Charge rate", selection: $m.charge.rate) {
                         ForEach(s.chemistry.rates, id: \.self) { r in
@@ -40,9 +40,9 @@ struct ChargerTab: View {
                         Text(note).font(.caption).foregroundStyle(.orange)
                     }
                 }
-                LabeledContent("Charge current") { unitField($m.charge.amps, "A") }
-                LabeledContent("End when current falls below") { unitField($m.charge.endAmps, "A") }
-                LabeledContent("Time limit") { unitField($m.charge.maxHours, "h") }
+                LabeledContent("Charge current") { unitField($m.charge.amps, "A", label: "Charge current, amps") }
+                LabeledContent("End when current falls below") { unitField($m.charge.endAmps, "A", label: "End current, amps") }
+                LabeledContent("Time limit") { unitField($m.charge.maxHours, "h", label: "Time limit, hours") }
                 if let fv = s.chemistry.floatVolts {
                     Toggle(String(format: "Hold at float voltage (%.2f V) afterwards", fv * Double(s.cells)), isOn: $m.charge.float)
                 }
@@ -152,9 +152,10 @@ struct ChargerTab: View {
         }
     }
 
-    private func unitField(_ value: Binding<Double>, _ unit: String) -> some View {
+    /// `label` is what VoiceOver calls the field: the visible name is a separate text.
+    private func unitField(_ value: Binding<Double>, _ unit: String, label: String) -> some View {
         HStack(spacing: 4) {
-            NumberField(value: value, live: true)
+            NumberField(value: value, live: true, label: label)
             Text(unit).foregroundStyle(.secondary)
         }
     }

@@ -84,6 +84,7 @@ final class MenuState: ObservableObject {
         var connected = false, outputOn = false, chargeActive = false
         var ovp = false, ocp = false, softStart = false, softEnd = false
         var logging = false
+        var canExport = false
     }
 
     @Published private(set) var snapshot = Snapshot()
@@ -102,7 +103,7 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging)
+                 logging: m.logging, canExport: !m.history.isEmpty && !m.exporting)
     }
 }
 
@@ -170,6 +171,7 @@ struct FileMenu: View {
     var body: some View {
         Button("Export Chart History…") { m.exportHistory() }
             .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(!menu.snapshot.canExport)
         Button(m.logging ? "Stop Logging" : "Start Logging") { m.logging ? m.stopLogging() : m.startLogging() }
             .keyboardShortcut("l", modifiers: [.command, .option])
     }
@@ -251,7 +253,7 @@ struct KA3005PApp: App {
         .defaultSize(width: 820, height: 560)
 
         Settings {
-            SettingsView(m: Shared.model, s: Shared.settings, updater: Shared.updater)
+            SettingsView(s: Shared.settings, updater: Shared.updater)
         }
 
         // MenuBarExtra writes isInserted back even when it hasn't changed, and every write to a

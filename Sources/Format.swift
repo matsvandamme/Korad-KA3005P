@@ -1,0 +1,40 @@
+// Numbers in the interface always use a decimal point, whatever the Mac's region, like the
+// supply's own display. (String(format:) without a locale already does; .formatted() doesn't.)
+// Dates and clock times stay regional. Foundation only, so the tests can compile this alone.
+
+import Foundation
+
+enum Fmt {
+    /// A value for a text field: up to `maxDecimals` decimals, no trailing zeros ("0.5", "12").
+    static func field(_ x: Double, maxDecimals: Int) -> String {
+        var s = String(format: "%.*f", max(0, maxDecimals), x)
+        if s.contains(".") {
+            while s.hasSuffix("0") { s.removeLast() }
+            if s.hasSuffix(".") { s.removeLast() }
+        }
+        return s == "-0" ? "0" : s
+    }
+
+    /// A scale label: about `digits` significant digits, no trailing zeros ("0.005", "12.5", "150").
+    static func axis(_ x: Double, digits: Int = 3) -> String {
+        guard x != 0, x.isFinite else { return "0" }
+        let magnitude = Int(floor(log10(abs(x))))
+        return field(x, maxDecimals: min(max(digits - 1 - magnitude, 0), 6))
+    }
+
+    /// Typed input: digits with at most one decimal point or comma ("0,5" and "0.5" are both a
+    /// half). No sign, exponent or thousands separators: "1,234.5" is refused, not guessed at.
+    static func parse(_ text: String) -> Double? {
+        let s = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        var digits = 0, points = 0
+        for c in s.unicodeScalars {
+            switch c {
+            case "0"..."9": digits += 1
+            case ".": points += 1
+            default: return nil
+            }
+        }
+        guard digits > 0, points <= 1 else { return nil }
+        return Double(s)
+    }
+}

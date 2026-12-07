@@ -1,0 +1,46 @@
+// sources: Sources/Format.swift
+
+import Foundation
+
+@main enum FormatTests {
+    static func main() {
+        // Fields: a decimal point whatever the region, no trailing zeros.
+        equal(Fmt.field(0.5, maxDecimals: 3), "0.5")
+        equal(Fmt.field(12, maxDecimals: 2), "12")
+        equal(Fmt.field(3.3, maxDecimals: 2), "3.3")
+        equal(Fmt.field(1.2345, maxDecimals: 3), "1.234")  // nearest double below 1.2345
+        equal(Fmt.field(0.05, maxDecimals: 3), "0.05")
+        equal(Fmt.field(0, maxDecimals: 3), "0")
+        equal(Fmt.field(100, maxDecimals: 0), "100")
+        equal(Fmt.field(-0.0001, maxDecimals: 2), "0")
+        equal(Fmt.field(1234567.5, maxDecimals: 1), "1234567.5", "no grouping")
+
+        // Scale labels.
+        equal(Fmt.axis(0), "0")
+        equal(Fmt.axis(0.5), "0.5")
+        equal(Fmt.axis(0.005), "0.005")
+        equal(Fmt.axis(0.0025), "0.0025")
+        equal(Fmt.axis(12.5), "12.5")
+        equal(Fmt.axis(150), "150")
+        equal(Fmt.axis(30), "30")
+        equal(Fmt.axis(0.05), "0.05")
+        equal(Fmt.axis(1), "1")
+
+        // Typed input: point or comma.
+        equal(Fmt.parse("0.5"), 0.5)
+        equal(Fmt.parse("0,5"), 0.5)
+        equal(Fmt.parse(" 12 "), 12)
+        equal(Fmt.parse("5."), 5)
+        equal(Fmt.parse(".5"), 0.5)
+        equal(Fmt.parse("3,30"), 3.3)
+        for bad in ["", " ", ".", ",", "1,234.5", "1.2.3", "-1", "+1", "1e3", "0x10", "inf", "nan", "12V", "1 2"] {
+            check(Fmt.parse(bad) == nil, "\"\(bad)\" should be refused, got \(String(describing: Fmt.parse(bad)))")
+        }
+
+        // Round trip: what a field shows parses back to the same value.
+        for x in [0.0, 0.05, 0.1, 0.5, 1.8, 3.3, 5, 12, 24, 30, 0.001, 4.999] {
+            equal(Fmt.parse(Fmt.field(x, maxDecimals: 3)), x, "round trip of \(x)")
+        }
+        finish("FormatTests")
+    }
+}
