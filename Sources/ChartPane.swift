@@ -18,17 +18,7 @@ struct ChartPane: View {
     var body: some View {
         let _ = Redraws.count("ChartPane")
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(ChartQuantity.allCases.filter { $0 != .watts || prefs.showPower }) { q in
-                    VStack(alignment: .leading, spacing: 2) {
-                        ChartHeader(scene: scene, quantity: q)
-                        PlotCanvas(scene: scene, quantity: q)
-                    }
-                }
-            }
-            .coordinateSpace(name: ChartPane.space)
-            // Over the plots, under anything that floats on them.
-            .overlay(ChartInteraction(scene: scene).accessibilityHidden(true))
+            ChartStack(scene: scene, prefs: prefs)
             .overlay {
                 if !m.hasReadings {
                     ContentUnavailableView {
@@ -58,6 +48,29 @@ struct ChartPane: View {
             Text(m.demo ? "The simulated readings are removed from the charts."
                         : "All readings are removed from the charts and from the history saved on this Mac. This can't be undone. Log files aren't affected.")
         }
+        // A log or a recording dropped on the charts opens in its own window.
+        .dropDestination(for: URL.self) { urls, _ in Recordings.open(dropped: urls) }
+    }
+}
+
+/// The charts themselves, one under the other, with the view that takes the pointer and the
+/// keyboard over them: the same in the main window and in a recording's.
+struct ChartStack: View {
+    let scene: ChartScene
+    @ObservedObject var prefs: ChartPrefs
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(ChartQuantity.allCases.filter { $0 != .watts || prefs.showPower }) { q in
+                VStack(alignment: .leading, spacing: 2) {
+                    ChartHeader(scene: scene, quantity: q)
+                    PlotCanvas(scene: scene, quantity: q)
+                }
+            }
+        }
+        .coordinateSpace(name: ChartPane.space)
+        // Over the plots, under anything that floats on them.
+        .overlay(ChartInteraction(scene: scene).accessibilityHidden(true))
         .sheet(item: $prefs.editingScale) { q in
             ScaleSheet(quantity: q, prefs: prefs, shown: scene.frame.axes[q.rawValue])
         }
@@ -70,14 +83,15 @@ struct ChartPane: View {
 struct RangePicker: View {
     let scene: ChartScene
     @ObservedObject var view: ChartViewState
-    @ObservedObject var ui: UIState
+    /// Told which preset was chosen, where it is remembered for the next launch.
+    var remember: ((ChartWindow) -> Void)?
 
     var body: some View {
         Picker("Range", selection: Binding<ChartWindow?>(
             get: { ChartWindow.allCases.first { $0.seconds == view.span } },
             set: { w in
                 guard let w else { return }
-                ui.chartWindow = w
+                remember?(w)
                 if let s = w.seconds { scene.setSpan(s) } else { scene.fit() }
             })) {
             // Fit has its own button beside these: it's a one-off look, not a width to stay at.

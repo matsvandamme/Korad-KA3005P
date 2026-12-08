@@ -21,17 +21,36 @@ struct SavedRange: Codable, Equatable, Identifiable {
     var span: ClosedRange<Double> { start...end }
 }
 
-/// The markers and ranges of one history (or, later, of one recording).
+/// A cut-off as a recording's file keeps it: when the app switched the output off, and why.
+struct CutOffNote: Codable, Equatable {
+    var time: Double
+    var text: String
+}
+
+/// The markers and ranges of one history, or of one recording.
 struct Notes: Codable, Equatable {
     /// In time order.
     private(set) var markers: [Marker] = []
     /// In order of where they start.
     private(set) var ranges: [SavedRange] = []
+    /// Only in a recording's file: the saved history keeps its cut-offs elsewhere. (Optional,
+    /// so files written before recordings existed still read.)
+    var cutOffs: [CutOffNote]?
 
     /// More than anyone places by hand; a limit so a stuck key or a script can't fill the charts.
     static let most = 200
 
-    var isEmpty: Bool { markers.isEmpty && ranges.isEmpty }
+    var isEmpty: Bool { markers.isEmpty && ranges.isEmpty && (cutOffs ?? []).isEmpty }
+
+    /// What falls in a stretch of time, for saving that stretch as a recording: the markers in
+    /// it, and the ranges that lie wholly inside it.
+    func clipped(to span: ClosedRange<Double>) -> Notes {
+        var out = Notes()
+        out.markers = markers.filter { span.contains($0.time) }
+        out.ranges = ranges.filter { span.contains($0.start) && span.contains($0.end) }
+        out.cutOffs = cutOffs.map { $0.filter { span.contains($0.time) } }
+        return out
+    }
 
     /// Adds a marker, named "Marker 3" (one more than the highest number in use) unless a name
     /// is given. Nil when there are too many already.

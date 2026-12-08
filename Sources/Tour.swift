@@ -93,7 +93,7 @@ enum Tour {
                  text: "KA3005P can show the voltage and current in the menu bar, with quick controls when you click it, and ⚠︎ when the supply limits the current unexpectedly. You can change this later in Settings.",
                  menuBarChoice: true),
         TourStep(title: "Tour complete",
-                 text: "Settings (⌘,) has the menu bar, startup and update options, your own quick buttons, and the connections to other tools (API, AI assistants, webhook). Help › KA3005P Help (⌘?) describes every feature, and Help › Take the Tour shows this tour again."),
+                 text: "File › Save Recording… keeps what the charts hold as a file, which opens again in a window of its own. Settings (⌘,) has the menu bar, startup and update options, your own quick buttons, and the connections to other tools (API, AI assistants, webhook). Help › KA3005P Help (⌘?) describes every feature, and Help › Take the Tour shows this tour again."),
     ]
 }
 

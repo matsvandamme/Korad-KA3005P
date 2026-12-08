@@ -93,12 +93,18 @@ enum ChartQuantity: Int, CaseIterable, Identifiable {
 
 /// Chart settings that are remembered.
 final class ChartPrefs: ObservableObject {
+    /// False for a recording's window: it starts from the main window's settings, and what is
+    /// changed there stays there.
+    private let saved: Bool
+
+    init(saved: Bool = true) { self.saved = saved }
+
     @Published var showPower = Prefs.store.object(forKey: "showPower") as? Bool ?? true {
-        didSet { Prefs.store.set(showPower, forKey: "showPower") }
+        didSet { if saved { Prefs.store.set(showPower, forKey: "showPower") } }
     }
     /// The vertical scale of each chart, in ChartQuantity order.
     @Published var scales: [YScale] = ChartPrefs.loadScales() {
-        didSet { if let d = try? JSONEncoder().encode(scales) { Prefs.store.set(d, forKey: "chartScales") } }
+        didSet { if saved, let d = try? JSONEncoder().encode(scales) { Prefs.store.set(d, forKey: "chartScales") } }
     }
     @Published var confirmClear = false
     /// The chart whose fixed range is being edited.
@@ -129,6 +135,7 @@ final class ChartHover: ObservableObject {
 /// the frame, so the controls that show it aren't redrawn with every reading.
 final class ChartViewState: ObservableObject {
     @Published fileprivate(set) var live = true
+    fileprivate init(live: Bool) { self.live = live }
     @Published fileprivate(set) var span: TimeInterval = 300
 }
 
@@ -150,7 +157,12 @@ struct ChartFrame {
 }
 
 final class ChartScene: ObservableObject {
-    static let spanRange: ClosedRange<TimeInterval> = 10...86_400
+    /// How little and how much time the charts can span: a day of history, or the whole of a
+    /// recording if that is longer.
+    var spanRange: ClosedRange<TimeInterval> {
+        guard recorded, let first = store.first, let last = store.last else { return 10...86_400 }
+        return 10...max(86_400, (last.time - first.time) * 1.05)
+    }
     /// Width of the scale labels to the right of each plot, and height of the time labels
     /// under it. The same on every chart, so the plots line up.
     static let labelColumn: CGFloat = 46
@@ -161,7 +173,12 @@ final class ChartScene: ObservableObject {
     /// The selection, the saved ranges and the markers.
     let marks: ChartMarks
     let hover = ChartHover()
-    let view = ChartViewState()
+    let view: ChartViewState
+    /// The charts of a recording that was opened: nothing arrives, there is no "live", and
+    /// "now" is the recording's last reading.
+    let recorded: Bool
+    /// What a picture of the charts is signed with: the app's name, or the recording's.
+    var title = "KA3005P"
     @Published private(set) var frame = ChartFrame()
 
     private var end = Date().timeIntervalSince1970  // right edge while not live
@@ -182,12 +199,16 @@ final class ChartScene: ObservableObject {
     private var moving: (id: UUID, from: Double)?
     /// The plots, for a picture of the charts (see ChartCopy).
     let plotViews = NSHashTable<PlotView>.weakObjects()
-    /// Says that something was done ("Measurement copied"), where the window shows such things.
+    /// Says that something was done ("Measurement copied"), or that something went wrong,
+    /// where the window shows such things.
     var announce: ((String) -> Void)?
+    var complain: ((String) -> Void)?
 
-    init(store: SampleStore, ticks: ReadingTicks, prefs: ChartPrefs = ChartPrefs(), marks: ChartMarks? = nil) {
+    init(store: SampleStore, ticks: ReadingTicks, prefs: ChartPrefs = ChartPrefs(), marks: ChartMarks? = nil, recorded: Bool = false) {
         self.store = store
         self.prefs = prefs
+        self.recorded = recorded
+        view = ChartViewState(live: !recorded)
         self.marks = marks ?? ChartMarks(store: store)
         // A reading arrived (while the window can be seen).
         ticks.$count.dropFirst().sink { [weak self] _ in self?.tick() }.store(in: &watch)
@@ -298,19 +319,26 @@ final class ChartScene: ObservableObject {
 
     // MARK: Moving the view
 
-    private var now: Double { Date().timeIntervalSince1970 }
+    /// The latest moment there can be anything to show.
+    private var now: Double { recorded ? store.last?.time ?? 0 : Date().timeIntervalSince1970 }
     private var visibleEnd: Double { view.live ? now : end }
 
+    /// Back to following the newest readings; in a recording, to its end.
     func goLive() {
+        guard !recorded else { return setEnd(now) }
         guard !view.live else { return }
         view.live = true
         refresh(byUser: true)
     }
 
-    /// Moves the view so its right edge is at `e`; reaching now switches back to live.
+    /// Moves the view so its right edge is at `e`; reaching now switches back to live (a
+    /// recording just stops at its end).
     private func setEnd(_ e: Double) {
         let now = self.now
-        if e >= now {
+        if recorded {
+            let oldest = (store.first?.time ?? now) + view.span * 0.1
+            end = min(max(e, min(oldest, now)), now)
+        } else if e >= now {
             if !view.live { view.live = true }
         } else {
             // Don't scroll past the oldest reading (keep at least a tenth of the view on data).
@@ -325,14 +353,14 @@ final class ChartScene: ObservableObject {
 
     /// A preset: the width in seconds. The view keeps following, or keeps its right edge.
     func setSpan(_ seconds: TimeInterval) {
-        view.span = seconds.clamped(to: Self.spanRange)
+        view.span = seconds.clamped(to: spanRange)
         refresh(byUser: true)
     }
 
     /// Zooms around `anchor` (the moment under the pointer); following live data, the right
     /// edge stays at now.
     func zoom(by factor: Double, around anchor: Double?) {
-        let newSpan = (view.span * factor).clamped(to: Self.spanRange)
+        let newSpan = (view.span * factor).clamped(to: spanRange)
         guard newSpan != view.span else { return }
         guard !view.live, let anchor else {
             view.span = newSpan
@@ -353,7 +381,7 @@ final class ChartScene: ObservableObject {
     /// Everything recorded so far, as a fixed view.
     func fit() {
         let now = self.now
-        view.span = max(60, now - (store.first?.time ?? now)).clamped(to: Self.spanRange)
+        view.span = max(recorded ? 10 : 60, now - (store.first?.time ?? now)).clamped(to: spanRange)
         end = now
         if view.live { view.live = false }
         refresh(byUser: true)
@@ -461,7 +489,7 @@ final class ChartScene: ObservableObject {
     func zoomToSelection() {
         guard let s = marks.selection else { return }
         let length = s.upperBound - s.lowerBound
-        view.span = (length * 1.1).clamped(to: Self.spanRange)
+        view.span = (length * 1.1).clamped(to: spanRange)
         setEnd((s.lowerBound + s.upperBound) / 2 + view.span / 2)
     }
 

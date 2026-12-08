@@ -82,14 +82,16 @@ struct TimeAxis: Equatable {
     let live: Bool
     let step: Double
 
-    static let steps: [Double] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400, 28_800, 86_400]
+    /// Up to 30 days: a log can run for weeks, and opens as a recording.
+    static let steps: [Double] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400, 28_800, 86_400,
+                                  172_800, 604_800, 1_209_600, 2_592_000]
 
     init(start: Double, end: Double, live: Bool) {
         self.start = start
         self.end = end
         self.live = live
         let span = end - start
-        step = Self.steps.first { span / $0 <= 6 } ?? 86_400
+        step = Self.steps.first { span / $0 <= 6 } ?? Self.steps[Self.steps.count - 1]
     }
 
     /// The marked moments. `utcOffset`: the time zone's offset in seconds, so that clock-time
@@ -106,9 +108,11 @@ struct TimeAxis: Equatable {
     func label(_ time: Double) -> String {
         if live { return Self.ago(end - time) }
         let date = Date(timeIntervalSince1970: time)
-        return step < 60
-            ? date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
-            : date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        if step < 60 { return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)) }
+        // Midnight says which day begins, and so does every mark once they are days apart.
+        let clock = Calendar.current.dateComponents([.hour, .minute], from: date)
+        if step >= 86_400 || (clock.hour == 0 && clock.minute == 0) { return date.formatted(.dateTime.day().month(.abbreviated)) }
+        return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
     }
 
     /// "now", "−10 s", "−5 min", "−2 h", "−1 h 30 min".

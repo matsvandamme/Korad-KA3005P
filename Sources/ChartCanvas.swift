@@ -115,7 +115,7 @@ private struct CursorMarks: View {
                     // selection, if one is in view.
                     let left = x + 12 + Self.cardWidth <= l.plot.maxX ? x + 12 : max(x - 12 - Self.cardWidth, l.plot.minX)
                     let measured = scene.marks.selection.map { $0.upperBound >= l.frame.start && $0.lowerBound <= l.frame.end } ?? false
-                    Readout(sample: sample, quantity: quantity)
+                    Readout(sample: sample, quantity: quantity, recorded: scene.recorded)
                         .frame(width: Self.cardWidth, alignment: .leading)
                         .offset(x: left, y: l.plot.minY + 4 + (measured ? PlotView.badgeHeight : 0))
                 }
@@ -137,11 +137,13 @@ private struct CursorMarks: View {
 struct Readout: View {
     let sample: Sample
     let quantity: ChartQuantity
+    /// In a recording, how long ago a reading was says nothing: the day it was does.
+    var recorded = false
 
     var body: some View {
         let clock = sample.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(clock)  (\(TimeAxis.ago(Date().timeIntervalSince1970 - sample.time)))")
+            Text(recorded ? MeasureText.clock(sample.time) : "\(clock)  (\(TimeAxis.ago(Date().timeIntervalSince1970 - sample.time)))")
                 .font(.caption2).foregroundStyle(.secondary)
             Text(Fmt.value(quantity.value(sample), quantity.quantity))
                 .font(.callout.weight(.semibold).monospacedDigit())

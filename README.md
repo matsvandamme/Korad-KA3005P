@@ -46,6 +46,7 @@ It was developed and tested on a unit with firmware **V2.0** (the app shows the 
 | **Control** | Live readouts, setpoints, quick voltages and currents, M1–M5 memories with an editor, OVP/OCP |
 | **Gentle switching** | Soft start and soft end: the voltage ramps up or down over 0.2–60 s |
 | **Automation** | Step sequences with a ramp generator, CSV logging, live V/I/P charts |
+| **Recordings** | Save the chart history, or a selected stretch, as a CSV file and open it again later, or any log, in its own window with the same charts and measuring tools |
 | **Measuring** | Drag across a chart for the min, average and max voltage, current and power of a stretch, with its charge and energy. Named ranges and markers, Jump to Time, and copying the values or the charts as a picture |
 | **Battery charging** | CC/CV for Li-ion/LiPo, LiFePO4 and lead-acid, sized from the capacity |
 | **Safety** | Soft limits that nothing can exceed, and cut-offs on time, over-current, Ah and Wh |
@@ -109,7 +110,15 @@ The controls are on the left, the charts in the middle, and one tool at a time i
 
 Markers and ranges are saved with the chart history, and go with it after 24 hours or when you clear it.
 
-**Logging and export** are in the **File** menu: CSV logging to `~/Library/Application Support/KA3005P/logs` (the toolbar shows **Logging** while it runs), **Export Chart History…** and **Clear History…**. A log and an export have the same columns: `time`, `elapsed_s`, `set_v`, `set_a`, `volts`, `amps`, `watts`, `mode`, `amp_hours`, `watt_hours` and `joules` (the watt-hours again, in the other unit; it is the last column, so the earlier ones are where they always were).
+### Recordings and logs
+
+- **Save Recording…** (⌘S) saves everything the charts hold, up to the last 24 hours, as a CSV file, with your markers, ranges and cut-offs in a small `.notes.json` file beside it.
+- **Export Selection…** (⇧⌘E) saves only the stretch you selected on a chart, or what the charts show when nothing is selected.
+- **Open…** (⌘O) opens a recording or a log in a window of its own, with the same charts and measuring tools: scroll, zoom, hover, measure, add markers and ranges, copy. You can also drag a file onto the charts or the Dock icon, or use **Open With** in Finder. The app doesn't make itself the default for CSV files.
+- **Logging** (**File › Start Logging**, ⌥⌘L) writes every reading to a CSV file in `~/Library/Application Support/KA3005P/logs` as it arrives; the toolbar shows **Logging** while it runs. A log opens like a recording.
+- **Clear History…** empties the charts and the saved history.
+
+A log and a recording have the same columns: `time`, `elapsed_s`, `set_v`, `set_a`, `volts`, `amps`, `watts`, `mode`, `amp_hours`, `watt_hours` and `joules` (the watt-hours again, in the other unit; it is the last column, so the earlier ones are where they always were).
 
 ### Battery charger
 
@@ -143,7 +152,8 @@ The menu bar shows the voltage and current while the output is on (or watts, vol
 | ⌘J / ⇧⌘J | Jump to the selection / to a time |
 | Option-click / ⇧⌘M | Add a marker at that moment / now |
 | ⌘C | With the charts in focus: copy the measurement, or the charts as a picture |
-| ⇧⌘E / ⌥⌘L | Export chart history / start or stop logging |
+| ⌘O / ⌘S | Open a recording or a log / save the chart history as a recording |
+| ⇧⌘E / ⌥⌘L | Export the selection (or what the charts show) / start or stop logging |
 | ⌘, / ⌘? | Settings / KA3005P Help |
 
 The app follows the macOS light or dark appearance.

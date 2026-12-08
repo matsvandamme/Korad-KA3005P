@@ -933,35 +933,6 @@ final class PSUModel: ObservableObject {
         }
     }
 
-    /// True while an export is being written, so a second one can't start.
-    @Published private(set) var exporting = false
-
-    func exportHistory() {
-        guard !exporting else { return }
-        guard !store.isEmpty else {
-            message = "There are no readings to export yet"
-            return
-        }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "ka3005p-history.csv"
-        panel.allowedContentTypes = [.commaSeparatedText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        // The rows are formatted and written off the main thread: polling, and with it the
-        // safety cut-offs, runs there and a full day of readings takes seconds to write.
-        let samples = store.samples  // shares storage until the next reading; then one copy
-        exporting = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try HistoryCSV.write(samples, to: url) }
-            DispatchQueue.main.async {
-                self.exporting = false
-                switch result {
-                case .success: self.note("Exported \(samples.count) readings to \(url.lastPathComponent)")
-                case .failure(let error): self.message = "Export failed: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
     // MARK: Notifications
 
     func post(_ title: String, _ body: String) {

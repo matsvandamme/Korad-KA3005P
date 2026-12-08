@@ -75,7 +75,7 @@ enum HistoryCSV {
         let names = head.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         func column(_ name: String) -> Int? { names.firstIndex(of: name) }
         guard let cTime = column("time"), let cVolts = column("volts"), let cAmps = column("amps") else {
-            throw ReadError(errorDescription: "This isn't a KA3005P log or export: it has no time, volts and amps columns.")
+            throw ReadError(errorDescription: "This isn't a KA3005P recording or log: it has no time, volts and amps columns.")
         }
         let cElapsed = column("elapsed_s"), cSetV = column("set_v"), cSetA = column("set_a")
         let cMode = column("mode"), cAh = column("amp_hours"), cWh = column("watt_hours")

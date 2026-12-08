@@ -76,6 +76,7 @@ struct ContentView: View {
                 ui.startTour()
             }
         }
+        .focusedSceneValue(\.chartScene, Shared.mainChart)
         .onChange(of: undoManager) { _, new in
             m.undoManager = new
             Shared.mainChart.marks.undoManager = new
@@ -116,9 +117,9 @@ struct MainToolbar: ToolbarContent {
         ToolbarItem(placement: .navigation) { ControlsToggle(ui: ui) }
         ToolbarItem(placement: .navigation) { ConnectionStatus(m: m) }
         ToolbarItemGroup(placement: .principal) {
-            RangePicker(scene: scene, view: scene.view, ui: ui)
+            RangePicker(scene: scene, view: scene.view) { [ui] in ui.chartWindow = $0 }
             LiveButtons(scene: scene, view: scene.view)
-            MeasureButtons(scene: scene, state: scene.marks.state, menu: Shared.menuState)
+            MainMeasureButtons(scene: scene, menu: Shared.menuState)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             LoggingItem(m: m)
@@ -211,18 +212,27 @@ private struct LiveButtons: View {
     }
 }
 
-/// The Measure tool and Add Marker.
-private struct MeasureButtons: View {
+/// The Measure tool and Add Marker, available once there are readings.
+private struct MainMeasureButtons: View {
     let scene: ChartScene
-    @ObservedObject var state: MeasureState
     @ObservedObject var menu: MenuState
+
+    var body: some View {
+        MeasureButtons(state: scene.marks.state, enabled: menu.snapshot.hasReadings)
+    }
+}
+
+/// The Measure tool and Add Marker.
+struct MeasureButtons: View {
+    @ObservedObject var state: MeasureState
+    let enabled: Bool
 
     var body: some View {
         Toggle(isOn: $state.dragSelects) { Label("Measure", systemImage: "ruler") }
             .help(state.dragSelects ? "Dragging on a chart selects a stretch to measure. Click to go back to dragging through time."
                                     : "Measure: drag on a chart to select a stretch, instead of moving through time (or hold Shift and drag)")
         Toggle(isOn: $state.placingMarker) { Label("Add Marker", systemImage: "flag") }
-            .disabled(!menu.snapshot.hasReadings)
+            .disabled(!enabled)
             .help(state.placingMarker ? "Click a chart to put the marker there. Click here again, or press Esc, for no marker."
                                       : "Add a marker: click here, then click a chart at the moment to mark")
     }
@@ -277,7 +287,7 @@ struct ToolPanel: View {
             Divider()
             Group {
                 switch ui.tool {
-                case .measure: MeasurePanel(scene: Shared.mainChart, marks: Shared.mainChart.marks)
+                case .measure: MeasurePanel(scene: Shared.mainChart, marks: Shared.mainChart.marks, empty: !m.hasReadings)
                 case .sequence: SequenceTab(m: m).padding(12)
                 case .charger: ChargerTab(m: m, readings: readings)
                 // The others scroll by themselves (a form, or a list of steps); this one is a

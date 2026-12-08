@@ -94,6 +94,20 @@ import Foundation
         check(t.marks(utcOffset: 3600).allSatisfy { $0 >= 0 && $0 <= 86_400 }, "inside the view")
         let label = TimeAxis(start: 0, end: 7200, live: false).label(3600)
         check(label.count == 5 && label.hasSuffix(":00"), "hours and two-digit minutes: \(label)")
+        // Longer than a day (a recording of a long log): steps of days, labelled with the day.
+        for (days, want) in [(2.0, 28_800.0), (3, 86_400), (6, 86_400), (7, 172_800), (30, 604_800), (60, 1_209_600), (150, 2_592_000), (400, 2_592_000)] {
+            equal(TimeAxis(start: 0, end: days * 86_400, live: false).step, want, "step for \(days) days:")
+        }
+        let week = TimeAxis(start: 1_796_000_000, end: 1_796_000_000 + 6 * 86_400, live: false)
+        let offset = Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: 1_796_000_000)))
+        let days = week.marks(utcOffset: offset)
+        check(days.count >= 5 && days.count <= 7, "a mark per day: \(days.count)")
+        check(days.allSatisfy { !week.label($0).contains(":") }, "days are labelled with the date: \(days.map(week.label))")
+        // Within a day, midnight says which day begins; other marks are clock times.
+        let night = TimeAxis(start: days[0] - 7200, end: days[0] + 7200, live: false)
+        check(!night.label(days[0]).contains(":"), "midnight is labelled with the date: \(night.label(days[0]))")
+        check(night.label(days[0] + 3600).contains(":"), "an hour later with the time: \(night.label(days[0] + 3600))")
+
         let seconds = TimeAxis(start: 0, end: 60, live: false).label(30)
         check(seconds.count == 8 && seconds.hasSuffix(":30"), "with seconds when zoomed in: \(seconds)")
         check(TimeAxis(start: 5, end: 5, live: true).marks().isEmpty, "an empty view has no marks")

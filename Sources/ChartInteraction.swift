@@ -113,7 +113,7 @@ final class ChartEventView: NSView, NSMenuItemValidation {
         window?.makeFirstResponder(self)
         focusedByClick = false
         if event.clickCount == 2 {
-            scene.goLive()
+            if !scene.recorded { scene.goLive() }
             return
         }
         let p = point(event)
@@ -289,16 +289,18 @@ final class ChartEventView: NSView, NSMenuItemValidation {
             menu.addItem(ActionItem("Fixed Range…", checked: mode == .fixed) { [scene] in scene.prefs.editingScale = chart })
             menu.addItem(.separator())
         }
-        if !scene.view.live { menu.addItem(ActionItem("Go Live") { [scene] in scene.goLive() }) }
+        if !scene.view.live, !scene.recorded { menu.addItem(ActionItem("Go Live") { [scene] in scene.goLive() }) }
         menu.addItem(ActionItem("Zoom to Fit") { [scene] in scene.fit() })
         menu.addItem(.separator())
         let picture = ActionItem("Copy Charts as Image") { [scene] in ChartCopy.image(scene) }
         picture.isEnabled = !scene.store.isEmpty
         menu.addItem(picture)
         menu.addItem(ActionItem("Show Power Chart", checked: scene.prefs.showPower) { [scene] in scene.prefs.showPower.toggle() })
-        let clear = ActionItem("Clear History…") { [scene] in scene.prefs.confirmClear = true }
-        clear.isEnabled = !scene.store.isEmpty
-        menu.addItem(clear)
+        if !scene.recorded {
+            let clear = ActionItem("Clear History…") { [scene] in scene.prefs.confirmClear = true }
+            clear.isEnabled = !scene.store.isEmpty
+            menu.addItem(clear)
+        }
         return menu
     }
 

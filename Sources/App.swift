@@ -19,6 +19,7 @@ enum Shared {
         let scene = ChartScene(store: model.store, ticks: mainReadings.ticks,
                                marks: ChartMarks(store: model.store, file: file, dropsOld: true))
         scene.announce = { model.note($0) }
+        scene.complain = { model.message = $0 }
         model.onHistoryCleared = { [weak scene] in scene?.marks.removeAll() }
         // Demo mode swaps the readings on the charts; the marks go with them. (This comes
         // before the swap itself.)
@@ -28,7 +29,9 @@ enum Shared {
     private static var demoWatch: AnyCancellable?
 
     /// SwiftUI's openWindow, captured from a view (the AppDelegate has no environment).
-    static var openWindow: OpenWindowAction?
+    static var openWindow: OpenWindowAction? {
+        didSet { Recordings.openWaiting() }
+    }
 
     static func openMainWindow() {
         openWindow?(id: "main")
@@ -68,6 +71,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         _ = Shared.api
     }
 
+    // A log or a recording opened from Finder, dropped on the Dock icon, or picked from the
+    // Dock menu's recent items.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Recordings.open(urls.filter(\.isFileURL))
+    }
+
     // Keep running in the menu bar when the window is closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
@@ -105,7 +114,6 @@ final class MenuState: ObservableObject {
         var connected = false, outputOn = false, chargeActive = false
         var ovp = false, ocp = false, softStart = false, softEnd = false
         var logging = false
-        var canExport = false
         var hasReadings = false
         var demo = false, demoLoad = DemoLoad.board
     }
@@ -126,7 +134,7 @@ final class MenuState: ObservableObject {
     private static func take(_ m: PSUModel) -> Snapshot {
         Snapshot(connected: m.connected, outputOn: m.outputOn,
                  chargeActive: m.chargeActive, ovp: m.ovp, ocp: m.ocp, softStart: m.softStart, softEnd: m.softEnd,
-                 logging: m.logging, canExport: m.hasReadings && !m.exporting, hasReadings: m.hasReadings,
+                 logging: m.logging, hasReadings: m.hasReadings,
                  demo: m.demo, demoLoad: m.demoLoad)
     }
 }
@@ -197,16 +205,23 @@ struct UpdateMenuItem: View {
     }
 }
 
-/// File menu: export, logging and clearing the history.
+/// File menu: recordings, logging and clearing the history. Saving and exporting act on the
+/// charts of the window in front: the main window's history, or a recording.
 struct FileMenu: View {
     @ObservedObject var menu: MenuState
+    @FocusedValue(\.chartScene) private var focused
     private var m: PSUModel { Shared.model }
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Export Chart History…") { m.exportHistory() }
-            .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(!menu.snapshot.canExport)
+        let scene = focused ?? Shared.mainChart
+        let empty = scene.recorded ? scene.store.isEmpty : !menu.snapshot.hasReadings
+        Button("Save Recording…") { Recordings.save(scene) }
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(empty)
+        ExportItem(scene: scene, state: scene.marks.state)
+            .disabled(empty)
+        Divider()
         Button(m.logging ? "Stop Logging" : "Start Logging") { m.logging ? m.stopLogging() : m.startLogging() }
             .keyboardShortcut("l", modifiers: [.command, .option])
         Button("Show Logs in Finder") {
@@ -220,6 +235,35 @@ struct FileMenu: View {
             Shared.mainChart.prefs.confirmClear = true
         }
         .disabled(!menu.snapshot.hasReadings)
+    }
+}
+
+/// File › Open… and Open Recent.
+struct OpenMenu: View {
+    @ObservedObject var recents: RecentRecordings
+
+    var body: some View {
+        Button("Open…") { Recordings.choose() }
+            .keyboardShortcut("o", modifiers: .command)
+        Menu("Open Recent") {
+            ForEach(recents.urls, id: \.self) { url in
+                Button(url.lastPathComponent) { Recordings.open([url]) }
+            }
+            if !recents.urls.isEmpty { Divider() }
+            Button("Clear Menu") { recents.clear() }
+                .disabled(recents.urls.isEmpty)
+        }
+    }
+}
+
+/// Export Selection…, or Export Visible Range… while nothing is selected.
+private struct ExportItem: View {
+    let scene: ChartScene
+    @ObservedObject var state: MeasureState
+
+    var body: some View {
+        Button(state.hasSelection ? "Export Selection…" : "Export Visible Range…") { Recordings.exportStretch(scene) }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
     }
 }
 
@@ -280,6 +324,16 @@ struct ChartMenu: View {
 /// pointer can do on a chart is also in the menu bar. (The arrow keys and End do the scrolling
 /// while the charts have the focus; as menu shortcuts they would be taken from text fields.)
 struct TimelineMenu: View {
+    /// The charts of the window in front; the main window's when another kind of window is.
+    @FocusedValue(\.chartScene) private var focused
+
+    var body: some View {
+        let scene = focused ?? Shared.mainChart
+        TimelineItems(scene: scene, view: scene.view, state: scene.marks.state, menu: Shared.menuState)
+    }
+}
+
+private struct TimelineItems: View {
     let scene: ChartScene
     @ObservedObject var view: ChartViewState
     @ObservedObject var state: MeasureState
@@ -287,13 +341,13 @@ struct TimelineMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let empty = !menu.snapshot.hasReadings
+        let empty = scene.recorded ? scene.store.isEmpty : !menu.snapshot.hasReadings
         Button("Go Live") { scene.goLive() }
-            .disabled(view.live)
+            .disabled(view.live || scene.recorded)
         Button("Scroll Back") { scene.pan(by: -scene.view.span / 4) }
             .disabled(empty)
         Button("Scroll Forward") { scene.pan(by: scene.view.span / 4) }
-            .disabled(view.live)
+            .disabled(view.live || empty)
         Divider()
         Button("Zoom In") { scene.zoomStep(in: true) }
             .keyboardShortcut("+", modifiers: .command)
@@ -307,8 +361,8 @@ struct TimelineMenu: View {
             .keyboardShortcut("j", modifiers: .command)  // the Mac's "scroll to the selection"
             .disabled(!state.hasSelection)
         Button("Jump to Time…") {
-            // Asked for in the main window.
-            openWindow(id: "main")
+            // Asked for in the window the charts are in.
+            if !scene.recorded { openWindow(id: "main") }
             scene.prefs.askJump = true
         }
         .keyboardShortcut("j", modifiers: [.command, .shift])
@@ -319,7 +373,7 @@ struct TimelineMenu: View {
             .disabled(empty)
         Button("Save Selection as Range") {
             scene.marks.saveSelection()
-            Shared.ui.show(.measure)
+            if !scene.recorded { Shared.ui.show(.measure) }
         }
         .disabled(!state.hasSelection)
         Button("Clear Selection") { scene.marks.select(nil) }
@@ -336,6 +390,15 @@ struct TimelineMenu: View {
 /// Edit menu: the charts' two kinds of copy. (Edit › Copy does the same while the charts have
 /// the focus; these work from anywhere.)
 struct CopyMenu: View {
+    @FocusedValue(\.chartScene) private var focused
+
+    var body: some View {
+        let scene = focused ?? Shared.mainChart
+        CopyItems(scene: scene, state: scene.marks.state, menu: Shared.menuState)
+    }
+}
+
+private struct CopyItems: View {
     let scene: ChartScene
     @ObservedObject var state: MeasureState
     @ObservedObject var menu: MenuState
@@ -345,7 +408,7 @@ struct CopyMenu: View {
         Button("Copy Measurement") { ChartCopy.measurement(scene) }
             .disabled(!state.measured)
         Button("Copy Charts as Image") { ChartCopy.image(scene) }
-            .disabled(!menu.snapshot.hasReadings)
+            .disabled(scene.recorded ? scene.store.isEmpty : !menu.snapshot.hasReadings)
     }
 }
 
@@ -385,14 +448,15 @@ struct KA3005PApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandMenu("Supply") { SupplyMenu(menu: Shared.menuState) }
-            CommandMenu("Timeline") {
-                TimelineMenu(scene: Shared.mainChart, view: Shared.mainChart.view, state: Shared.mainChart.marks.state, menu: Shared.menuState)
-            }
-            CommandGroup(after: .pasteboard) {
-                CopyMenu(scene: Shared.mainChart, state: Shared.mainChart.marks.state, menu: Shared.menuState)
-            }
+            CommandMenu("Timeline") { TimelineMenu() }
+            CommandGroup(after: .pasteboard) { CopyMenu() }
             CommandGroup(before: .toolbar) { ViewMenu(menu: Shared.menuState, ui: Shared.ui) }
-            CommandGroup(after: .newItem) { FileMenu(menu: Shared.menuState) }
+            // Where New would be: the app has one supply to show, and opens files instead.
+            CommandGroup(replacing: .newItem) {
+                OpenMenu(recents: Recordings.recents)
+                Divider()
+                FileMenu(menu: Shared.menuState)
+            }
             // Below Settings…, not in About's group: About stands alone. (after: .appSettings
             // put it above Settings….)
             CommandGroup(before: .systemServices) {
@@ -401,6 +465,17 @@ struct KA3005PApp: App {
             }
             CommandGroup(replacing: .help) { HelpMenu() }
         }
+
+        // A recording, or a log, in a window of its own.
+        WindowGroup("Recording", id: "recording", for: URL.self) { $url in
+            if let url {
+                RecordingWindow(url: url)
+            } else {
+                ContentUnavailableView("No Recording", systemImage: "doc", description: Text("Choose File › Open… to open a recording or a log."))
+            }
+        }
+        .defaultSize(width: 1000, height: 760)
+        .windowToolbarStyle(.unified)
 
         Window("KA3005P Help", id: "manual") {
             ManualView()

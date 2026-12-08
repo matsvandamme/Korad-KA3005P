@@ -7,6 +7,9 @@ import SwiftUI
 struct MeasurePanel: View {
     let scene: ChartScene
     @ObservedObject var marks: ChartMarks
+    /// There are no readings (yet) to measure or mark. Passed in, not looked up: this view is
+    /// only redrawn when the marks change, and the first reading isn't one of those.
+    let empty: Bool
 
     var body: some View {
         let _ = Redraws.count("MeasurePanel")
@@ -31,7 +34,7 @@ struct MeasurePanel: View {
             Caption("Hold Shift and drag across a chart to measure a stretch of time. Or turn on Measure in the toolbar, and a plain drag selects.")
                 .fixedSize(horizontal: false, vertical: true)
             Button("Measure Visible Range") { scene.selectVisible() }
-                .disabled(scene.store.isEmpty)
+                .disabled(empty)
                 .help("Measure everything the charts show now")
         } else if let s = marks.stats {
             MeasurementView(stats: s)
@@ -90,8 +93,9 @@ struct MeasurePanel: View {
             Text("Markers").font(.headline)
             Spacer()
             Button("Add Marker") { scene.addMarker() }
-                .disabled(scene.store.isEmpty)
-                .help("Mark this moment: the right edge of the charts, which is now while they follow the readings. To mark another moment, click the flag in the toolbar, then a chart.")
+                .disabled(empty)
+                .help(scene.recorded ? "Mark the moment at the right edge of the charts. To mark another moment, click the flag in the toolbar, then a chart."
+                                     : "Mark this moment: the right edge of the charts, which is now while they follow the readings. To mark another moment, click the flag in the toolbar, then a chart.")
         }
         if marks.notes.markers.isEmpty {
             Caption("A marker names a moment. Click the flag in the toolbar, then a chart, to put one there. The time between markers is shown here.")
@@ -213,12 +217,14 @@ struct JumpSheet: View {
 
     var body: some View {
         let oldest = Date(timeIntervalSince1970: scene.store.first?.time ?? Date().timeIntervalSince1970)
+        let newest = scene.recorded ? Date(timeIntervalSince1970: scene.store.last?.time ?? oldest.timeIntervalSince1970) : Date()
         VStack(alignment: .leading, spacing: 14) {
             Text("Jump to Time").font(.headline)
-            Text("The charts hold readings from \(MeasureText.clock(oldest.timeIntervalSince1970)) until now.")
+            Text(scene.recorded ? "This recording runs from \(MeasureText.clock(oldest.timeIntervalSince1970)) to \(MeasureText.clock(newest.timeIntervalSince1970))."
+                                : "The charts hold readings from \(MeasureText.clock(oldest.timeIntervalSince1970)) until now.")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            MomentPicker(date: $form.date, range: oldest...max(Date(), oldest))
+            MomentPicker(date: $form.date, range: oldest...max(newest, oldest))
                 .fixedSize()
                 .accessibilityLabel("Date and time to show")
             HStack {

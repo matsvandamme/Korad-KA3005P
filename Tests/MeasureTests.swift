@@ -1,4 +1,4 @@
-// sources: Sources/Format.swift Sources/Sample.swift Sources/SampleStore.swift Sources/Measure.swift
+// sources: Sources/Format.swift Sources/Sample.swift Sources/SampleStore.swift Sources/Measure.swift Sources/CSV.swift Sources/RecordingFile.swift
 
 import Foundation
 
@@ -142,6 +142,47 @@ import Foundation
         var two = broken
         two.gaps = 2
         check(MeasureText.breaks(two)?.contains("2 breaks") == true, "two breaks are counted")
+
+        // A recording: the readings as CSV, the notes beside it.
+        let recording = folder.appendingPathComponent("bench run.csv")
+        equal(RecordingFile.notesURL(for: recording).lastPathComponent, "bench run.notes.json")
+        equal(RecordingFile.notesURL(for: URL(fileURLWithPath: "/tmp/a.b.CSV")).lastPathComponent, "a.b.notes.json")
+        var kept = Notes()
+        kept.addMarker(at: 1_000_005, name: "Load on")
+        kept.addMarker(at: 1_000_050)
+        kept.addRange(1_000_002...1_000_008, name: "Inrush")
+        kept.addRange(1_000_015...1_000_030)
+        kept.cutOffs = [CutOffNote(time: 1_000_019, text: "Timer"), CutOffNote(time: 1_000_300, text: "Later")]
+        do {
+            let readings = store.copy(store.range(from: 1_000_000, to: 1_000_020))
+            // Only what falls in the stretch that is saved goes with it.
+            let part = kept.clipped(to: 1_000_000...1_000_020)
+            equal(part.markers.map(\.name), ["Load on"], "markers in the stretch:")
+            equal(part.ranges.map(\.name), ["Inrush"], "ranges wholly in the stretch:")
+            equal(part.cutOffs, [CutOffNote(time: 1_000_019, text: "Timer")], "cut-offs in the stretch:")
+            try RecordingFile.write(readings, notes: part, to: recording)
+            let back = try RecordingFile.read(recording)
+            equal(back.samples.count, readings.count, "readings read back:")
+            equal(back.notes, part, "notes read back:")
+            check(abs((back.samples.last?.wh ?? 0) - (readings.last?.wh ?? -1)) < 1e-6, "energy total read back")
+            // Saved again with nothing to note: no stale notes file is left beside it.
+            try RecordingFile.write(readings, notes: Notes(), to: recording)
+            check(!FileManager.default.fileExists(atPath: RecordingFile.notesURL(for: recording).path), "no notes, no notes file")
+            equal(try RecordingFile.read(recording).notes, Notes(), "and none are read")
+            // Notes with only an empty list of cut-offs count as nothing.
+            var none = Notes()
+            none.cutOffs = []
+            check(none.isEmpty, "an empty list of cut-offs is nothing to keep")
+            // A notes file from before recordings (no cut-offs in it) still reads.
+            try Data(#"{"markers":[{"id":"00000000-0000-0000-0000-000000000001","time":10,"name":"a"}],"ranges":[]}"#.utf8).write(to: file)
+            let old = Notes.load(from: file)
+            equal(old.markers.count, 1, "an older notes file:")
+            check(old.cutOffs == nil, "has no cut-offs")
+        } catch {
+            check(false, "recording failed: \(error)")
+        }
+        check(RecordingFile.name(for: Date(timeIntervalSince1970: 1_796_600_000)).hasPrefix("KA3005P 2026-12-0"), "a name with the date: \(RecordingFile.name(for: Date(timeIntervalSince1970: 1_796_600_000)))")
+        check(!RecordingFile.name(for: Date(), suffix: " selection").contains(":"), "no colons in a file name")
 
         // Clock times: today without the day, another day with it.
         let now = Date()

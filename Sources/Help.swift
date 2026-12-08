@@ -113,7 +113,7 @@ enum Manual {
 
             Changes in the **Safety** panel take effect when you click **Apply Changes** or press Return. **Revert** discards them.
             """),
-        ManualTopic(id: "logging", title: "Charts, logging and export", symbol: "chart.xyaxis.line", body: """
+        ManualTopic(id: "logging", title: "Charts and logging", symbol: "chart.xyaxis.line", body: """
             The charts show voltage, current and power, and are always in view. The toolbar has the time range (1 min to 2 h), **Go Live** and **Zoom to Fit**. While the charts are **live**, the right edge is now and new readings scroll in; the marks count back from now.
 
             - **Look back:** drag a chart to the right, swipe on a trackpad (or Shift-scroll), or press ←. The view stops following and the marks show clock times. → moves forward again.
@@ -132,13 +132,13 @@ enum Manual {
 
             **Vertical scale.** Right-click a chart, or use the **View** menu, to choose how its scale is set: **From Zero** (up to the highest value in view), **Fit to Data** (around the values in view) or **Fixed Range…** (a range you type). While the charts follow live data, a scale grows at once when a value needs it but waits a few seconds before shrinking, so it doesn't jump each time a peak scrolls out of view.
 
-            The lines show the readings averaged over at least half a second, and over longer stretches when zoomed out, which smooths the measurement noise. The hover details, logs and exports have the exact readings.
+            The lines show the readings averaged over at least half a second, and over longer stretches when zoomed out, which smooths the measurement noise. The hover details, logs and recordings have the exact readings.
 
             The app keeps the last 24 hours of readings, and saves them on this Mac as they arrive, so they are still there after you quit, update or restart. Where the app wasn't running, the line has a break. **File › Clear History…** (also on a right-click of a chart) removes them from the charts and from disk. The charge and energy totals start from zero each time the app starts.
 
             To record every reading to a CSV file, choose **File › Start Logging** (⌥⌘L). While a log is being written, **Logging** shows in the toolbar; click it to stop. Files are saved in ~/Library/Application Support/KA3005P/logs (**File › Show Logs in Finder**).
 
-            To save the chart history, choose **File › Export Chart History…** (⇧⌘E). The export has the same columns as a log: time, elapsed seconds, the setpoints, volts, amps, watts, mode, the energy in joules, and the Ah and Wh totals.
+            To keep what the charts hold as a file, or to look at a log again, see Recordings. A log and a recording have the same columns: time, elapsed seconds, the setpoints, volts, amps, watts, mode, the Ah and Wh totals, and the energy in joules.
             """),
         ManualTopic(id: "measure", title: "Measuring on the charts", symbol: "ruler", body: """
             **To measure a stretch of time**, hold Shift and drag across a chart. Or click **Measure** (the ruler) in the toolbar; a plain drag then selects, until you click it again. The stretch is shaded on every chart, and each chart shows the lowest, average and highest value in it. The voltage chart also shows how long it is, the current chart the charge (Ah) and the power chart the energy (Wh and joules) delivered in it.
@@ -171,6 +171,21 @@ enum Manual {
             - **Edit › Copy Measurement** copies the measurement as text, in columns that paste into a spreadsheet.
             - **Edit › Copy Charts as Image** copies the charts as a picture, with the selection and markers, and the date and times they span written underneath.
             - While the charts have the focus, ⌘C copies the measurement if a stretch is selected, and otherwise the picture.
+            """),
+        ManualTopic(id: "recordings", title: "Recordings", symbol: "doc.text", body: """
+            A recording is a file with readings in it: a stretch of the chart history that you saved, or a log. It opens in a window of its own, with the same charts and the same measuring tools as the main window.
+
+            **To save a recording**, choose **File › Save Recording…** (⌘S). Everything the charts hold is saved, up to the last 24 hours, with your markers and ranges and the cut-offs in that time.
+
+            **To save only a part**, select the stretch on a chart and choose **File › Export Selection…** (⇧⌘E). With nothing selected, the command is **Export Visible Range…** and saves what the charts show.
+
+            **To open a recording or a log**, choose **File › Open…** (⌘O), pick it from **File › Open Recent**, or drag the file onto the charts or onto the app's icon in the Dock. In Finder, **Open With › KA3005P** works too; the app doesn't make itself the default for CSV files. **File › Show Logs in Finder** shows where the logs are.
+
+            **In a recording's window** you can do what you do on the live charts: drag or swipe through it, zoom, hover for the exact values, measure a stretch, add markers and ranges, and copy a measurement or the charts as a picture. The **Timeline**, **Edit** and **File** menus act on the window in front. The line under the charts says how many readings the recording has and when it starts and ends. There is no Go Live: nothing arrives in a recording.
+
+            **The files.** A recording is a CSV file with the same columns as a log, so a spreadsheet opens it too. Markers, ranges and cut-offs are kept in a second, small file beside it with the same name, ending in .notes.json; keep the two together when you move a recording. Markers and ranges you add in a recording's window are saved there as you make them. A log has no such file until you add a marker or a range to it.
+
+            Older exports, with only time, volts, amps and watts, open as well. A file from somewhere else opens if it has time, volts and amps columns; if its readings are more than two seconds apart, the charts show each as a point, with a break between them.
             """),
         ManualTopic(id: "menubar", title: "Menu bar", symbol: "menubar.rectangle", body: """
             While the output is on, the menu bar shows the voltage and current. You can choose watts, volts or an icon instead in Settings.
@@ -214,7 +229,9 @@ enum Manual {
             - Option-click — Add a marker at that moment
             - ⇧⌘M — Add a marker now
             - ⌘C — Copy the measurement, or the charts as a picture (click a chart first)
-            - ⇧⌘E — Export chart history
+            - ⌘O — Open a recording or a log
+            - ⌘S — Save the chart history as a recording
+            - ⇧⌘E — Export the selection, or what the charts show
             - ⌥⌘L — Start or stop logging
             - ⌘, — Settings
             - ⌘? — KA3005P Help

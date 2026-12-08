@@ -8,7 +8,15 @@ enum DebugInput {
     /// `x`, `y`: points from the top-left corner of the window (a window screenshot's pixels
     /// divided by the screen's scale).
     static func handle(_ body: [String: Any]) -> [String: Any] {
-        guard let window = Shared.mainReadings.window, let content = window.contentView else { return ["error": "The main window isn't open"] }
+        // "recording": the name of an open recording, to act on its window instead of the main one.
+        let recording = (body["recording"] as? String).flatMap { name in
+            RecordingDocument.all.allObjects.first { $0.url.lastPathComponent == name }
+        }
+        if body["recording"] != nil, recording == nil { return ["error": "That recording isn't open"] }
+        let scene = recording?.scene ?? Shared.mainChart
+        let found = recording.map { doc in NSApp.windows.first { $0.title == doc.url.deletingPathExtension().lastPathComponent && $0.isVisible } }
+            ?? Shared.mainReadings.window
+        guard let window = found, let content = window.contentView else { return ["error": "The window isn't open"] }
         func number(_ key: String) -> Double { (body[key] as? NSNumber)?.doubleValue ?? 0 }
         let type = body["type"] as? String ?? ""
         let at = NSPoint(x: number("x"), y: window.frame.height - number("y"))
@@ -56,9 +64,9 @@ enum DebugInput {
             }
         case "hover":
             if let view = content.hitTest(content.convert(at, from: nil)) as? ChartEventView {
-                Shared.mainChart.hoverMoved(to: view.convert(at, from: nil))
+                scene.hoverMoved(to: view.convert(at, from: nil))
             } else {
-                Shared.mainChart.hoverEnded()
+                scene.hoverEnded()
             }
         case "menu":
             // The context menu's items at the point; "choose" picks one by title.
@@ -85,29 +93,37 @@ enum DebugInput {
         case "clear":
             Shared.model.clearHistory()  // what the Clear… button does once confirmed
         case "measure":
-            Shared.mainChart.marks.state.dragSelects = body["on"] as? Bool ?? true  // the toolbar's Measure tool
+            scene.marks.state.dragSelects = body["on"] as? Bool ?? true  // the toolbar's Measure tool
         case "place":
-            Shared.mainChart.marks.state.placingMarker = body["on"] as? Bool ?? true  // the toolbar's flag
+            scene.marks.state.placingMarker = body["on"] as? Bool ?? true  // the toolbar's flag
         case "picture":
             // What Copy Charts as Image would put on the Clipboard, written to a file instead
             // (a test mustn't replace what the person at the Mac has copied).
-            guard let path = body["path"] as? String, let picture = ChartCopy.picture(Shared.mainChart) else { return ["error": "No picture"] }
+            guard let path = body["path"] as? String, let picture = ChartCopy.picture(scene) else { return ["error": "No picture"] }
             try? picture.png.write(to: URL(fileURLWithPath: path))
             extra["picture"] = [picture.size.width, picture.size.height]
         case "report":
             // What Copy Measurement would put on the Clipboard.
-            extra["report"] = Shared.mainChart.marks.stats.map { MeasureText.report($0) } ?? ""
+            extra["report"] = scene.marks.stats.map { MeasureText.report($0) } ?? ""
         case "jump":
-            Shared.mainChart.jump(to: Date().timeIntervalSince1970 - number("ago"))
+            scene.jump(to: Date().timeIntervalSince1970 - number("ago"))
         case "selectall":
             // What Edit › Select All does while the charts have the focus.
             extra["performed"] = window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil) ?? false
+        case "save":
+            // What File › Save Recording… does once a place is chosen ("path"); "selection"
+            // for Export Selection….
+            guard let path = body["path"] as? String, let first = scene.store.first, let last = scene.store.last else { return ["error": "Nothing to save"] }
+            let all = first.time...last.time
+            Recordings.write(scene, body["selection"] as? Bool == true ? scene.marks.selection ?? all : all, to: URL(fileURLWithPath: path))
+        case "open":
+            guard let path = body["path"] as? String else { return ["error": "No path"] }
+            Recordings.open([URL(fileURLWithPath: path)])
         case "state":
             extra["responds_to_copy"] = window.firstResponder?.responds(to: #selector(NSText.copy(_:))) ?? false
         default:
             return ["error": "Unknown input type \(type)"]
         }
-        let scene = Shared.mainChart
         let f = scene.frame
         var out: [String: Any] = [
             "live": f.live, "span": f.end - f.start, "end_ago": Date().timeIntervalSince1970 - f.end, "points": f.points.count,
@@ -122,6 +138,8 @@ enum DebugInput {
             "ranges": scene.marks.notes.ranges.map { "\($0.name): \(String(format: "%.1f", $0.end - $0.start)) s" },
             "measure_tool": scene.marks.state.dragSelects,
             "placing": scene.marks.state.placingMarker,
+            "recordings": RecordingDocument.all.allObjects.map { "\($0.url.lastPathComponent): \($0.phase), \($0.store.count) readings, \($0.notice?.text ?? "no notice")" },
+            "notice": recording?.notice?.text ?? Shared.model.notice?.text ?? "",
         ]
         if let s = scene.marks.selection {
             let now = Date().timeIntervalSince1970

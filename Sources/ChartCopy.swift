@@ -50,7 +50,7 @@ enum ChartCopy {
         let frame = scene.frame
         let day = Date(timeIntervalSince1970: frame.start).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
         let clock = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)
-        let caption = "KA3005P  ·  \(day), \(Date(timeIntervalSince1970: frame.start).formatted(clock)) – \(Date(timeIntervalSince1970: frame.end).formatted(clock))"
+        let caption = "\(scene.title)  ·  \(day), \(Date(timeIntervalSince1970: frame.start).formatted(clock)) – \(Date(timeIntervalSince1970: frame.end).formatted(clock))"
 
         let margin: CGFloat = 14, titleHeight: CGFloat = 18, gap: CGFloat = 10, captionHeight: CGFloat = 18
         let width = plots.map(\.bounds.width).max() ?? 0
