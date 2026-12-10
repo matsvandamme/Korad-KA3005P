@@ -30,6 +30,7 @@ final class PlotView: NSView, AXChart {
     private(set) var data = ChartFrame() { didSet { update() } }
     private var watch: AnyCancellable?
     private var marksWatch: AnyCancellable?
+    private var lookWatch: AnyCancellable?
     private weak var followed: ChartScene?
 
     /// Draws each frame the scene works out, without any SwiftUI view being redrawn for it.
@@ -40,6 +41,10 @@ final class PlotView: NSView, AXChart {
         watch = scene.$frame.sink { [weak self] in self?.data = $0 }
         // The selection and the markers change without a new frame (a drag over a still picture).
         marksWatch = scene.marks.changed.sink { [weak self] in self?.updateMarks() }
+        // The Settings switch for the glass look ($preferred tells before the value changes).
+        lookWatch = Look.shared.$preferred.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.updateMarks() }
+        }
     }
 
     private let gridLayer = CAShapeLayer()   // horizontal lines
@@ -282,7 +287,8 @@ final class PlotView: NSView, AXChart {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             colors.accent = NSColor(Brand.accent).cgColor
             colors.note = NSColor.systemPurple.cgColor
-            colors.card = NSColor(Brand.card).withAlphaComponent(0.94).cgColor
+            // The glass look: more of the chart shows through, as through glass.
+            colors.card = NSColor(Brand.card).withAlphaComponent(Look.shared.glass ? 0.75 : 0.94).cgColor
             colors.text = NSColor.labelColor.cgColor
             colors.faint = NSColor.secondaryLabelColor.cgColor
         }
@@ -350,11 +356,14 @@ final class PlotView: NSView, AXChart {
         show(tags, card: colors.card, text: colors.text, faint: colors.faint)
     }
 
+    /// The glass look draws the tags in the shape and spirit of Liquid Glass (rounder, see-through,
+    /// a soft rim and shadow) but as plain layers: real glass views cost about 3% of a CPU core
+    /// while the charts follow live data, as each reading moves them.
     private func show(_ tags: [Tag], card: CGColor, text: CGColor, faint: CGColor) {
         let scale = window?.backingScaleFactor ?? 2
+        let glass = Look.shared.glass
         while tagLayers.count < tags.count {
             let layer = CALayer()
-            layer.cornerRadius = 4
             layer.borderWidth = 1
             layer.zPosition = 10  // over the trace and the event symbols
             clipLayer.addSublayer(layer)
@@ -369,7 +378,14 @@ final class PlotView: NSView, AXChart {
             layer.isHidden = false
             layer.frame = CGRect(x: tag.frame.minX.rounded(), y: tag.frame.minY.rounded(), width: tag.frame.width, height: tag.frame.height)
             layer.backgroundColor = card
-            layer.borderColor = tag.border
+            layer.borderColor = glass ? tag.border.copy(alpha: 0.35) : tag.border
+            layer.cornerRadius = glass ? 7 : 4
+            layer.shadowOpacity = glass ? 0.15 : 0
+            if glass {
+                layer.shadowRadius = 4
+                layer.shadowOffset = CGSize(width: 0, height: 1)
+                layer.shadowPath = CGPath(roundedRect: layer.bounds, cornerWidth: 7, cornerHeight: 7, transform: nil)
+            }
             var texts = (layer.sublayers ?? []).compactMap { $0 as? CATextLayer }
             while texts.count < tag.lines.count {
                 let line = CATextLayer()

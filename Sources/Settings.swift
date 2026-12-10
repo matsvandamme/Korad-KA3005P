@@ -122,9 +122,20 @@ private extension View {
 
 private struct GeneralPane: View {
     @ObservedObject var s: AppSettings
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         Form {
+            if Look.available {
+                Section {
+                    Toggle("Glass look", isOn: $look.preferred)
+                } header: {
+                    Text("Appearance")
+                } footer: {
+                    Text("Liquid Glass on the buttons, the readouts and the labels over the charts. Off: the look of version 3.2.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section {
                 Toggle("Launch at login", isOn: Binding(get: { s.launchAtLogin }, set: { s.setLaunchAtLogin($0) }))
                 if !s.loginItemStatus.isEmpty {

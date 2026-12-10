@@ -139,6 +139,7 @@ struct Readout: View {
     let quantity: ChartQuantity
     /// In a recording, how long ago a reading was says nothing: the day it was does.
     var recorded = false
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         let clock = sample.t.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -154,10 +155,12 @@ struct Readout: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Brand.card))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
-        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+        .padding(look.glass ? 10 : 8)
+        .glass(look.glass, in: RoundedRectangle(cornerRadius: 12)) {
+            $0.background(RoundedRectangle(cornerRadius: 6).fill(Brand.card))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
+                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+        }
     }
 }
 

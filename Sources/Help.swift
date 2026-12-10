@@ -200,7 +200,7 @@ enum Manual {
         ManualTopic(id: "settings", title: "Settings", symbol: "gearshape", body: """
             Choose **KA3005P › Settings…** (⌘,) to set:
 
-            - **General:** launch at login, and your own **quick buttons**: type the voltages and currents you use most, separated by spaces.
+            - **General:** the **Glass look** (Liquid Glass on the buttons, readouts and chart labels, from macOS 26; turn it off for the look of version 3.2), launch at login, and your own **quick buttons**: type the voltages and currents you use most, separated by spaces.
             - **Menu Bar:** what the menu bar item shows, whether it is shown, and whether the app has a Dock icon.
             - **Notifications:** notifications on this Mac, and a webhook that sends events to a URL (see Webhooks).
             - **Integrations:** setting up AI assistants (MCP), and the local API's address and endpoints.

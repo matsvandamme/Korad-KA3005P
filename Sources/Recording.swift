@@ -320,6 +320,7 @@ struct RecordingWindow: View {
 /// Under a recording's charts: what it holds, or word of something done or gone wrong.
 private struct RecordingStatus: View {
     @ObservedObject var doc: RecordingDocument
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         HStack(spacing: 8) {
@@ -336,9 +337,7 @@ private struct RecordingStatus: View {
             }
         }
         .font(.callout)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background((doc.notice.map { $0.problem ? Color.orange : Color.green } ?? Color.secondary).opacity(0.10))
+        .statusBar(doc.notice.map { $0.problem ? Color.orange : Color.green } ?? Color.secondary, glass: look.glass)
         .accessibilityElement(children: .combine)
     }
 }

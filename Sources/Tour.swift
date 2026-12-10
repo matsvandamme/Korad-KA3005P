@@ -163,6 +163,7 @@ struct TourOverlay: View {
     /// For the measuring step's "Try it", which is done once something is selected.
     @ObservedObject private var measure = Shared.mainChart.marks.state
     let anchors: [TourSpot: Anchor<CGRect>]
+    @ObservedObject private var look = Look.shared
     @Environment(\.openWindow) private var openWindow
 
     private let calloutWidth: CGFloat = 330
@@ -236,7 +237,7 @@ struct TourOverlay: View {
                 .font(.callout)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Brand.accent.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: look.glass ? 12 : 8).fill(Brand.accent.opacity(0.1)))
             }
             HStack {
                 if i > 0 { Button("Back") { ui.go(i - 1) } }
@@ -253,9 +254,11 @@ struct TourOverlay: View {
             }
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Brand.card))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.primary.opacity(0.1)))
-        .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+        .glass(look.glass, in: RoundedRectangle(cornerRadius: 20)) {
+            $0.background(RoundedRectangle(cornerRadius: 14).fill(Brand.card))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+        }
     }
 
     /// Beside the hole where there's room (right, then left, then below or above), else centred.

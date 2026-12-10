@@ -141,3 +141,73 @@ struct VMATLockup: View {
         .accessibilityLabel("VMAT")
     }
 }
+
+// MARK: - Glass look
+
+/// The glass look: Apple's Liquid Glass on buttons, readouts and the labels over the charts,
+/// laid out by the rules of liquidglass.onemorethink.dev (glass on controls only, 8 pt between
+/// controls, 12 between rows, 16 inside a pane). Switched off, or before macOS 26, every view
+/// looks as it did in 3.2. Views that change with it observe `Look.shared`, so the switch
+/// redraws only them.
+final class Look: ObservableObject {
+    static let shared = Look()
+
+    /// Liquid Glass exists from macOS 26.
+    static var available: Bool {
+        if #available(macOS 26, *) { return true }
+        return false
+    }
+
+    /// The Settings switch. On unless turned off.
+    @Published var preferred: Bool { didSet { Prefs.store.set(preferred, forKey: "glassLook") } }
+
+    var glass: Bool { preferred && Self.available }
+
+    private init() {
+        preferred = Prefs.store.object(forKey: "glassLook") as? Bool ?? true
+    }
+}
+
+extension View {
+    /// A Liquid Glass background in `shape` when `on`, else what `otherwise` gives (the 3.2 look).
+    @ViewBuilder
+    func glass<S: Shape, F: View>(_ on: Bool, in shape: S, tint: Color? = nil,
+                                  otherwise: (Self) -> F) -> some View {
+        if on, #available(macOS 26, *) {
+            glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
+        } else {
+            otherwise(self)
+        }
+    }
+
+    /// A glass button when `on`; else the button keeps the style it had.
+    @ViewBuilder
+    func glassButton(_ on: Bool, prominent: Bool = false) -> some View {
+        if on, #available(macOS 26, *) {
+            if prominent {
+                buttonStyle(.glassProminent)
+            } else {
+                // Plain glass: under the window's accent tint, .glass fills every button with it.
+                buttonStyle(.glass).tint(nil)
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// Glass shapes closer than `spacing` blend into one body, as a row of buttons should; without
+/// the glass look, just the content.
+struct GlassGroup<Content: View>: View {
+    let on: Bool
+    var spacing: CGFloat = 8
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if on, #available(macOS 26, *) {
+            GlassEffectContainer(spacing: spacing, content: content)
+        } else {
+            content()
+        }
+    }
+}

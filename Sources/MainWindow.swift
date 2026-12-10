@@ -304,11 +304,30 @@ struct ToolPanel: View {
 
 // MARK: - Status line
 
+extension View {
+    /// The band a status line sits on: tinted with its colour, or in the glass look a floating
+    /// capsule of glass with the chart margins around it.
+    @ViewBuilder
+    func statusBar(_ color: Color, glass: Bool) -> some View {
+        if glass {
+            padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glass(true, in: Capsule(), tint: color == .secondary ? nil : color.opacity(0.2)) { $0 }
+                .padding([.horizontal, .bottom], 12)
+        } else {
+            padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(color.opacity(0.10))
+        }
+    }
+}
+
 /// Under the charts: the last cut-off, a warning, or word that something was done. Warnings
 /// stay until dismissed; "done" messages go away by themselves. A symbol tells them apart as
 /// well as the colour.
 struct StatusLine: View {
     @ObservedObject var m: PSUModel
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         if let trip = m.lastTrip {
@@ -332,9 +351,7 @@ struct StatusLine: View {
                 Button(dismiss, action: action).controlSize(.small)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(color.opacity(0.10))
+        .statusBar(color, glass: look.glass)
         .accessibilityElement(children: .combine)
     }
 }

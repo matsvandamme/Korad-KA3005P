@@ -119,6 +119,8 @@ enum DebugInput {
         case "open":
             guard let path = body["path"] as? String else { return ["error": "No path"] }
             Recordings.open([URL(fileURLWithPath: path)])
+        case "look":
+            Look.shared.preferred = body["glass"] as? Bool ?? true  // Settings › General › Glass look
         case "state":
             extra["responds_to_copy"] = window.firstResponder?.responds(to: #selector(NSText.copy(_:))) ?? false
         default:
@@ -137,6 +139,7 @@ enum DebugInput {
             "markers": scene.marks.notes.markers.map { "\($0.name) @ \(String(format: "%.1f", Date().timeIntervalSince1970 - $0.time)) s ago" },
             "ranges": scene.marks.notes.ranges.map { "\($0.name): \(String(format: "%.1f", $0.end - $0.start)) s" },
             "measure_tool": scene.marks.state.dragSelects,
+            "glass": Look.shared.glass,
             "placing": scene.marks.state.placingMarker,
             "recordings": RecordingDocument.all.allObjects.map { "\($0.url.lastPathComponent): \($0.phase), \($0.store.count) readings, \($0.notice?.text ?? "no notice")" },
             "notice": recording?.notice?.text ?? Shared.model.notice?.text ?? "",

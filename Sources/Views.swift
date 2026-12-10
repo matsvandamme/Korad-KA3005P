@@ -41,6 +41,7 @@ struct TotalsLine: View {
     let readings: WindowReadings
     let since: Date?
     let reset: () -> Void
+    @ObservedObject private var look = Look.shared
 
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
 
@@ -62,7 +63,7 @@ struct TotalsLine: View {
                 }
             }
             Spacer()
-            Button("Reset", action: reset).controlSize(.small)
+            Button("Reset", action: reset).controlSize(.small).glassButton(look.glass)
         }
         .font(.callout.monospacedDigit())
         .foregroundStyle(.secondary)
@@ -112,9 +113,12 @@ struct ControlPanel: View {
     let readings: WindowReadings
     /// For the quick buttons, which can be changed in Settings.
     @ObservedObject private var settings = Shared.settings
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         let _ = Redraws.count("ControlPanel")
+        // The glass look keeps glass buttons 8 pt apart, so they don't melt into each other.
+        let gap: CGFloat = look.glass ? 8 : 6
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 8) {
                 MetersView(readings: readings, cvLit: m.outputOn && m.cv, ccLit: m.outputOn && !m.cv)
@@ -129,36 +133,45 @@ struct ControlPanel: View {
 
             SetpointsView(m: m).tourSpot(.setpoints)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Caption("Quick voltage")
-                HStack(spacing: 4) {
-                    ForEach(settings.quickVolts, id: \.self) { v in
-                        Button(String(format: "%g V", v)) {
-                            m.apply(volts: v)
+            GlassGroup(on: look.glass, spacing: 0) {
+                VStack(alignment: .leading, spacing: gap) {
+                    Caption("Quick voltage")
+                    HStack(spacing: look.glass ? 8 : 4) {
+                        ForEach(settings.quickVolts, id: \.self) { v in
+                            Button(String(format: "%g V", v)) {
+                                m.apply(volts: v)
+                            }
+                            .disabled(v > m.limits.maxVolts)
+                            .help(v > m.limits.maxVolts ? "Above the \(Fmt.field(m.limits.maxVolts, maxDecimals: 2)) V soft limit (Safety panel)" : "")
                         }
-                        .disabled(v > m.limits.maxVolts)
-                        .help(v > m.limits.maxVolts ? "Above the \(Fmt.field(m.limits.maxVolts, maxDecimals: 2)) V soft limit (Safety panel)" : "")
                     }
-                }
-                Caption("Quick current")
-                HStack(spacing: 6) {
-                    ForEach(settings.quickAmps, id: \.self) { a in
-                        Button(a < 0.5 ? String(format: "%.0f mA", a * 1000) : String(format: "%g A", a)) {
-                            m.apply(amps: a)
+                    Caption("Quick current")
+                    HStack(spacing: gap) {
+                        ForEach(settings.quickAmps, id: \.self) { a in
+                            Button {
+                                m.apply(amps: a)
+                            } label: {
+                                // Glass buttons have wider margins: "100 mA" may need to shrink a little.
+                                Text(a < 0.5 ? String(format: "%.0f mA", a * 1000) : String(format: "%g A", a))
+                                    .lineLimit(1).minimumScaleFactor(look.glass ? 0.8 : 1)
+                            }
+                            .disabled(a > m.limits.maxAmps)
+                            .help(a > m.limits.maxAmps ? "Above the \(Fmt.field(m.limits.maxAmps, maxDecimals: 3)) A soft limit (Safety panel)" : "")
                         }
-                        .disabled(a > m.limits.maxAmps)
-                        .help(a > m.limits.maxAmps ? "Above the \(Fmt.field(m.limits.maxAmps, maxDecimals: 3)) A soft limit (Safety panel)" : "")
+                    }
+                    Caption("Memories — click to recall, right-click to save")
+                    HStack(spacing: gap) {
+                        ForEach(1...5, id: \.self) { n in
+                            Button("M\(n)") { m.recall(n) }
+                                .disabled(m.outputOn)
+                                .help(m.outputOn ? "Turn the output off to recall" : "Recall M\(n) from the supply")
+                                .contextMenu { Button("Save Current Setpoints to M\(n)") { m.save(n) } }
+                        }
                     }
                 }
-                Caption("Memories — click to recall, right-click to save")
-                HStack(spacing: 6) {
-                    ForEach(1...5, id: \.self) { n in
-                        Button("M\(n)") { m.recall(n) }
-                            .disabled(m.outputOn)
-                            .help(m.outputOn ? "Turn the output off to recall" : "Recall M\(n) from the supply")
-                            .contextMenu { Button("Save Current Setpoints to M\(n)") { m.save(n) } }
-                    }
-                }
+                .glassButton(look.glass)
+                // Glass buttons are larger: compact rows keep seven of them on one line.
+                .controlSize(look.glass ? .small : .regular)
             }
             .tourSpot(.quick)
 
@@ -218,6 +231,7 @@ struct Meter: View {
     let lit: Bool
     let color: Color
     @Environment(\.colorSchemeContrast) private var contrast
+    @ObservedObject private var look = Look.shared
 
     private static let font = NSFont.monospacedSystemFont(ofSize: 48, weight: .medium)
 
@@ -231,23 +245,30 @@ struct Meter: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Brand.card))
-        // Increase Contrast: a clearly visible card edge.
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(contrast == .increased ? 0.6 : 0.08), lineWidth: 1))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(lit ? color : .clear, lineWidth: 2))
+        .glass(look.glass, in: RoundedRectangle(cornerRadius: radius)) {
+            $0.background(RoundedRectangle(cornerRadius: radius).fill(Brand.card))
+                // Increase Contrast: a clearly visible card edge.
+                .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.primary.opacity(contrast == .increased ? 0.6 : 0.08), lineWidth: 1))
+        }
+        .overlay(RoundedRectangle(cornerRadius: radius).stroke(lit ? color : .clear, lineWidth: 2))
     }
+
+    private var radius: CGFloat { look.glass ? 16 : 10 }
 }
 
 struct ModeBadge: View {
     @ObservedObject var m: PSUModel
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         if m.outputOn {
             Text(m.cv ? "CV" : "CC")
                 .font(.caption.bold())
-                .padding(.horizontal, 6)
+                .padding(.horizontal, look.glass ? 8 : 6)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Brand.accent : Brand.current).opacity(0.25))
+                .glass(look.glass, in: Capsule(), tint: (m.cv ? Brand.accent : Brand.current).opacity(0.3)) {
+                    $0.background(RoundedRectangle(cornerRadius: 4).fill(m.cv ? Brand.accent : Brand.current).opacity(0.25))
+                }
         }
     }
 }
@@ -265,6 +286,7 @@ struct SetpointRow: View {
     let focus: FocusState<SetpointField?>.Binding
     let field: SetpointField
     let apply: (Double) -> Void
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         let valid = text.wrappedValue.isEmpty || parse() != nil
@@ -279,8 +301,8 @@ struct SetpointRow: View {
                 .help(String(format: "0 – %g (soft limit)", max))
                 .onSubmit(submit)
                 .onExitCommand { text.wrappedValue = "" }  // Esc: forget what was typed
-            Button("Set", action: submit).disabled(text.wrappedValue.isEmpty || !valid)
-            Button("Max") { apply(max) }.disabled(!maxEnabled).help(maxHelp)
+            Button("Set", action: submit).disabled(text.wrappedValue.isEmpty || !valid).glassButton(look.glass)
+            Button("Max") { apply(max) }.disabled(!maxEnabled).help(maxHelp).glassButton(look.glass)
             // Fixed width so crossing 10 V doesn't resize the column.
             Text(current).monospacedDigit().foregroundStyle(.secondary)
                 .frame(width: 64, alignment: .trailing)
@@ -380,6 +402,7 @@ struct ProtectionButton: View {
     let name: String
     let state: Bool
     let set: (Bool) -> Void
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
         Button { set(!state) } label: {
@@ -390,6 +413,7 @@ struct ProtectionButton: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .glassButton(look.glass)
         .help("\(name): output switches off when the set \(name == "OVP" ? "voltage" : "current") is exceeded. " +
               "The supply can't report this setting, so the app sends it every time it connects.")
     }
@@ -397,8 +421,27 @@ struct ProtectionButton: View {
 
 struct OutputButton: View {
     @ObservedObject var m: PSUModel
+    @ObservedObject private var look = Look.shared
 
     var body: some View {
+        if look.glass {
+            // The one main action: tinted glass while the output is on, plain glass while off.
+            Button { m.setOutput(!m.outputOn) } label: {
+                Text(m.outputOn ? "OUTPUT ON" : "OUTPUT OFF")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .glassButton(true, prominent: m.outputOn)
+            .tint(m.outputOn ? Color.green : nil)
+            .controlSize(.large)
+            .disabled(!m.connected)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         Button { m.setOutput(!m.outputOn) } label: {
             Text(m.outputOn ? "OUTPUT ON" : "OUTPUT OFF")
                 .font(.headline)

@@ -53,7 +53,7 @@ It was developed and tested on a unit with firmware **V2.0** (the app shows the 
 | **Menu bar** | Live readout with a ⚠︎ while current-limiting, charge and sequence progress, and a panel with a mini chart, setpoints, quick buttons and memories |
 | **Integrations** | One-click MCP setup for Claude Code, Codex, Claude Desktop, Cursor and VS Code; webhooks for Slack, Discord, ntfy and Home Assistant; Python CLI and library; local HTTP API |
 | **Help and updates** | A guided tour on first launch, a built-in manual, and in-app updates from GitHub releases |
-| **Look** | Follows the macOS light or dark appearance |
+| **Look** | Liquid Glass on the buttons, readouts and chart labels (macOS 26 and later, with a switch to turn it off); follows the macOS light or dark appearance |
 
 Everything uses the standard library only: no Xcode, no pip packages.
 
@@ -76,6 +76,8 @@ Everything uses the standard library only: no Xcode, no pip packages.
 ### The window
 
 The controls are on the left, the charts in the middle, and one tool at a time in a panel on the right. The toolbar has the connection status, the time range, **Go Live**, **Zoom to Fit** and the **Output** switch, and a button at each end to hide the controls or the tool panel. The charts are always in view, so you can watch them while a sequence or a charge runs. Messages from the app appear in a line under the charts.
+
+From macOS 26 the buttons, readouts, chart labels and that message line use Apple's **Liquid Glass**, laid out by the rules of [Liquid Glass UI](https://liquidglass.onemorethink.dev/): glass on controls only, never on whole panels. **Settings › General › Glass look** turns it off for the look of version 3.2. On macOS 14 and 15 the app keeps that look.
 
 ### Controls
 
@@ -135,7 +137,7 @@ Read the checklist in the panel before your first charge.
 
 The menu bar shows the voltage and current while the output is on (or watts, volts or just an icon), **⚠︎** while the supply is current-limiting or after a cut-off, and the progress of a charge or sequence. **Right-click it to switch the output off immediately**, from any app. Click it for a panel with the readings, a one-minute chart, setpoints (applied on Return), quick voltage and current buttons, memories, the running charge or sequence with a Stop button, and the Output button.
 
-**Settings** (⌘,) has five panes: **General** (launch at login, your own quick buttons), **Menu Bar** (what it shows; hiding the menu bar item or the Dock icon, not both), **Notifications** (on this Mac, and a webhook), **Integrations** (AI assistants and the local API) and **Updates**.
+**Settings** (⌘,) has five panes: **General** (the glass look, launch at login, your own quick buttons), **Menu Bar** (what it shows; hiding the menu bar item or the Dock icon, not both), **Notifications** (on this Mac, and a webhook), **Integrations** (AI assistants and the local API) and **Updates**.
 
 ### Keyboard
 
